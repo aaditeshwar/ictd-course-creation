@@ -1,0 +1,747 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<title>LoRA, by Example</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Source+Serif+4:opsz,wght@8..60,600;8..60,700&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: one reading column. Part 1 builds the transformer layer; Part 2 adds LoRA beside its weight matrices; Parts 3-5 cover evaluation, design choices and results. Matrix colours stay constant throughout: frozen weights slate, LoRA violet. */
+:root{
+  --bg:#F4F5F8; --surface:#FFFFFF; --ink:#151821; --muted:#5B6172; --line:#DADDE6;
+  --frozen:#59657E; --lora:#6A3FD0; --lora-soft:#EEE7FC;
+  --q:#2C66C9; --k:#1E8A5A; --v:#B7791F; --o:#C2416B; --mlp:#7A6A55;
+  --pos:#2C66C9; --neg:#C2416B; --good:#1E8A5A; --warn:#B7791F;
+  --f-display:"Source Serif 4", Georgia, "Times New Roman", serif;
+  --f-body:"IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --f-mono:"IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+}
+@media (prefers-color-scheme: dark){ :root:not([data-theme="light"]){
+  --bg:#0F1117; --surface:#181B24; --ink:#E6E8EF; --muted:#9BA2B4; --line:#2B3040;
+  --frozen:#9AA6C0; --lora:#A98BF5; --lora-soft:#2A2142;
+  --q:#78A6F0; --k:#5BC495; --v:#E2B05A; --o:#EE7FA1; --mlp:#BBA98E;
+  --pos:#78A6F0; --neg:#EE7FA1; --good:#5BC495; --warn:#E2B05A; color-scheme:dark }}
+:root[data-theme="dark"]{
+  --bg:#0F1117; --surface:#181B24; --ink:#E6E8EF; --muted:#9BA2B4; --line:#2B3040;
+  --frozen:#9AA6C0; --lora:#A98BF5; --lora-soft:#2A2142;
+  --q:#78A6F0; --k:#5BC495; --v:#E2B05A; --o:#EE7FA1; --mlp:#BBA98E;
+  --pos:#78A6F0; --neg:#EE7FA1; --good:#5BC495; --warn:#E2B05A; color-scheme:dark }
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--ink);font-family:var(--f-body);font-size:16px;line-height:1.6}
+.wrap{max-width:1040px;margin:0 auto;padding-block:32px 80px;padding-left:max(16px, env(safe-area-inset-left, 0px));padding-right:max(16px, env(safe-area-inset-right, 0px));display:flex;flex-direction:column;gap:44px}
+h1,h2,h3,h4{font-family:var(--f-display);font-weight:700;text-wrap:balance;margin:0;line-height:1.2}
+h1{font-size:2.5rem} h2{font-size:1.7rem} h3{font-size:1.25rem;font-weight:600} h4{font-size:1.05rem;font-weight:600}
+p{margin:0;max-width:72ch}
+ul,ol{margin:0;padding-left:20px;display:flex;flex-direction:column;gap:5px;max-width:74ch}
+code,.mono{font-family:var(--f-mono);font-size:.86em}
+a{color:var(--q)}
+.eyebrow{font-size:.74rem;letter-spacing:.1em;text-transform:uppercase;font-weight:600;color:var(--muted)}
+.muted{color:var(--muted)}
+nav.toc{display:flex;flex-wrap:wrap;gap:8px}
+nav.toc a{font-size:.88rem;color:var(--ink);text-decoration:none;border:1px solid var(--line);background:var(--surface);padding:5px 12px;border-radius:999px}
+nav.toc a:hover,nav.toc a:focus-visible{border-color:var(--lora);outline:none}
+.part{display:flex;flex-direction:column;gap:26px}
+.part-head{display:flex;flex-direction:column;gap:8px;padding-top:18px;border-top:3px solid var(--ink)}
+.stage{display:flex;flex-direction:column;gap:12px}
+.stage-head{display:flex;gap:12px;align-items:baseline;flex-wrap:wrap}
+.step{font-family:var(--f-mono);font-size:.85rem;color:var(--lora)}
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:16px;display:flex;flex-direction:column;gap:12px;min-width:0}
+.row{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:16px}
+.cols > *{min-width:0}
+.note{font-size:.86rem;color:var(--muted);border-left:3px solid var(--line);padding-left:10px;max-width:78ch}
+.callout{font-size:.92rem;background:var(--lora-soft);border-radius:8px;padding:10px 14px;max-width:none}
+.label{font-size:.78rem;font-weight:600;color:var(--muted);letter-spacing:.03em}
+.ctl{display:flex;flex-direction:column;gap:2px;font-size:.85rem;min-width:150px;flex:1 1 170px}
+.ctl output{font-family:var(--f-mono);font-size:.8rem;color:var(--lora)}
+input[type=range]{accent-color:var(--lora);width:100%}
+select{font:inherit;font-size:.88rem;background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:6px;padding:5px 8px;max-width:100%}
+.seg{display:inline-flex;flex-wrap:wrap;border:1px solid var(--line);border-radius:6px;overflow:hidden}
+.seg button{font:inherit;font-size:.85rem;border:0;border-right:1px solid var(--line);background:var(--surface);color:var(--ink);padding:6px 11px;cursor:pointer}
+.seg button:last-child{border-right:0}
+.seg button[aria-pressed="true"]{background:var(--lora);color:var(--surface)}
+button:focus-visible,input:focus-visible,select:focus-visible,a:focus-visible{outline:2px solid var(--lora);outline-offset:2px}
+label.chk{display:inline-flex;gap:6px;align-items:center;font-size:.88rem;cursor:pointer}
+input[type=checkbox]{accent-color:var(--lora)}
+svg.chart{display:block;width:100%;height:auto}
+.legend{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:.8rem;color:var(--muted)}
+.legend span{display:inline-flex;align-items:center;gap:6px}
+.sw{display:inline-block;width:12px;height:12px;border-radius:3px}
+.stat{display:flex;flex-wrap:wrap;gap:6px 22px;font-size:.9rem}
+.stat b{font-family:var(--f-mono);font-weight:500;color:var(--lora)}
+table{border-collapse:collapse;width:100%;font-size:.87rem;font-variant-numeric:tabular-nums}
+th,td{padding:7px 9px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+thead th{font-size:.72rem;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);font-weight:600}
+td.num,th.num{text-align:right;font-family:var(--f-mono);font-size:.84rem}
+.scroll{overflow-x:auto}
+.mat{font-family:var(--f-mono);font-weight:500}
+.mq{color:var(--q)} .mk{color:var(--k)} .mv{color:var(--v)} .mo{color:var(--o)} .mm{color:var(--mlp)} .ml{color:var(--lora)} .mf{color:var(--frozen)}
+.eq{font-family:var(--f-mono);font-size:.92rem;background:var(--bg);border-radius:8px;padding:10px 14px;display:flex;flex-direction:column;gap:4px;overflow-x:auto}
+/* layer diagram */
+.layer{display:grid;grid-template-columns:minmax(0,1fr);gap:8px}
+.block{border:1.5px solid var(--line);border-radius:10px;padding:10px;display:flex;flex-direction:column;gap:8px}
+.block .bl{font-size:.78rem;font-weight:600;color:var(--muted)}
+.mrow{display:flex;flex-wrap:wrap;gap:8px}
+.mbtn{font:inherit;font-size:.86rem;text-align:left;background:var(--surface);color:var(--ink);border:1.5px solid var(--line);border-radius:8px;padding:7px 10px;cursor:pointer;display:flex;flex-direction:column;gap:1px;flex:1 1 140px;min-width:0}
+.mbtn small{color:var(--muted);font-size:.76rem}
+.mbtn[aria-pressed="true"]{border-color:var(--lora);background:var(--lora-soft)}
+.mbtn .tag{font-family:var(--f-mono);font-size:.72rem;color:var(--lora)}
+.arrow{text-align:center;color:var(--muted);font-size:.85rem;line-height:1}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:14px;display:flex;flex-direction:column;gap:6px;min-width:0}
+.card .big{font-family:var(--f-display);font-size:1.9rem;font-weight:700;line-height:1.1;color:var(--lora)}
+.card p{font-size:.88rem}
+.card .src{font-size:.74rem;color:var(--muted)}
+.foot{font-size:.84rem;color:var(--muted);display:flex;flex-direction:column;gap:6px;border-top:1px solid var(--line);padding-top:16px}
+@media (max-width:600px){ h1{font-size:2rem} }
+</style>
+
+<div class="wrap">
+<header style="display:flex;flex-direction:column;gap:14px">
+  <span class="eyebrow">Hu, Shen, Wallis, Allen-Zhu, Li, Wang, Wang &amp; Chen · Microsoft · arXiv 2106.09685 v2, 2021 · worked examples</span>
+  <h1>LoRA, by example</h1>
+  <p>Low-Rank Adaptation fine-tunes a huge pretrained model by freezing every original weight and learning a small correction, written as the product of two thin matrices, beside a few of them. To see where those matrices go and why they can be so small, this page first builds one transformer layer with toy numbers. It then adds LoRA, and closes with how to evaluate it, the choices you have to make, and the paper's main results.</p>
+  <nav class="toc" aria-label="Sections"><a href="#tf">1 · The transformer</a><a href="#lora">2 · LoRA</a><a href="#eval">3 · Evaluating it</a><a href="#design">4 · Design decisions</a><a href="#results">5 · Standout results</a><a href="#training">Appendix · How it is trained</a></nav>
+</header>
+
+<!-- PART 1 -->
+<section class="part" id="tf">
+  <div class="part-head"><span class="eyebrow">Part 1</span><h2>The transformer, built up from a toy example</h2>
+  <p>LoRA's paper adapts GPT-3 and similar models. They are stacks of identical <i>layers</i>, and almost all their parameters sit in six weight matrices per layer. This part shows what those matrices do.</p></div>
+
+  <section class="stage"><div class="stage-head"><span class="step">1.1</span><h3>Words become vectors</h3></div>
+    <p>Text is split into tokens, and each token is looked up in an embedding table to get a vector of length <b>d<sub>model</sub></b>. In GPT-3, d<sub>model</sub> = 12,288. Here it is 4, so each token gets four numbers, <b>e₁ … e₄</b>. In a real model these dimensions are learned during pretraining and have no names: a single dimension rarely means one thing, and meanings are spread across many dimensions. Only to make the example readable, the toy gives each dimension an example meaning (in grey): e₁ ≈ person, e₂ ≈ crop, e₃ ≈ action, e₄ ≈ refers back to something. These are toy labels, not something a model provides.</p>
+    <div class="panel"><div class="scroll"><table id="t-emb" style="min-width:420px"></table></div>
+    <p class="note">The sentence becomes a 6 × 4 table, one row per token, often called the <i>residual stream</i>. Every layer reads this table, computes a correction, and adds it back. After 96 layers in GPT-3, the last row is used to predict the next token.</p></div>
+  </section>
+
+  <section class="stage"><div class="stage-head"><span class="step">1.2</span><h3>What one layer contains</h3></div>
+    <p>Each layer has two blocks. <b>Self-attention</b> lets every token pull in information from earlier tokens. The <b>MLP</b> then processes each token on its own. Click a matrix to see its role.</p>
+    <div class="panel">
+      <div class="layer" id="layer-diagram">
+        <div class="block"><span class="bl">Residual stream in: n tokens × d<sub>model</sub></span></div>
+        <div class="arrow">↓</div>
+        <div class="block"><span class="bl">Self-attention block (split into h heads)</span>
+          <div class="mrow">
+            <button type="button" class="mbtn" data-m="q" aria-pressed="true"><span class="mat mq">W<sub>q</sub> query</span><small>what am I looking for?</small></button>
+            <button type="button" class="mbtn" data-m="k" aria-pressed="false"><span class="mat mk">W<sub>k</sub> key</span><small>what do I offer to be matched on?</small></button>
+            <button type="button" class="mbtn" data-m="v" aria-pressed="false"><span class="mat mv">W<sub>v</sub> value</span><small>what do I pass on if matched?</small></button>
+            <button type="button" class="mbtn" data-m="o" aria-pressed="false"><span class="mat mo">W<sub>o</sub> output</span><small>mix the heads, write back</small></button>
+          </div></div>
+        <div class="arrow">↓ add to the stream</div>
+        <div class="block"><span class="bl">MLP block (each token separately)</span>
+          <div class="mrow">
+            <button type="button" class="mbtn" data-m="up" aria-pressed="false"><span class="mat mm">W<sub>up</sub></span><small>expand to 4 × d<sub>model</sub>, then nonlinearity</small></button>
+            <button type="button" class="mbtn" data-m="down" aria-pressed="false"><span class="mat mm">W<sub>down</sub></span><small>project back to d<sub>model</sub></small></button>
+          </div></div>
+        <div class="arrow">↓ add to the stream, then on to the next layer</div>
+      </div>
+      <p class="callout" id="m-desc"></p>
+    </div>
+  </section>
+
+  <section class="stage"><div class="stage-head"><span class="step">1.3</span><h3>Attention on the toy sentence</h3></div>
+    <p>Attention uses four matrices, each of them 4 × 4 here (d<sub>model</sub> × d<sub>model</sub>). Every token's embedding x is multiplied by three of them to give three new vectors of the same length, and the fourth turns the result into something that can be added back:</p>
+    <ul style="font-size:.93rem">
+      <li><b class="mq">Query</b> q = W<sub>q</sub>x: what this token is <i>searching for</i> in earlier tokens.</li>
+      <li><b class="mk">Key</b> k = W<sub>k</sub>x: how this token <i>advertises itself</i> to searches. The match between token i's query and token j's key is the dot product q<sub>i</sub>·k<sub>j</sub> = Σ q<sub>i,s</sub>·k<sub>j,s</sub>: large when the same slots are large in both. It is divided by √d<sub>head</sub> (here √4 = 2) to keep scores in a stable range. A softmax over the allowed tokens turns scores into weights that sum to 1.</li>
+      <li><b class="mv">Value</b> v = W<sub>v</sub>x: what this token <i>hands over</i> once it is chosen. Keys decide <i>who</i> is attended to; values decide <i>what</i> is passed on. They are separate because what makes a token easy to find need not be what is useful to copy from it.</li>
+      <li><b class="mo">Output</b> W<sub>o</sub>: the weighted average of the values is multiplied by W<sub>o</sub>, which decides where in the token's own vector the gathered information is written. With many heads, W<sub>o</sub> also mixes their results into one vector. The result is added to x.</li>
+    </ul>
+    <p>GPT-style models are <i>causal</i>: a token can only attend to itself and earlier tokens. The four toy matrices below are hand-set; a real model learns them.</p>
+    <div class="panel">
+      <span class="label">The four toy matrices (rows = output slot, columns = input slot)</span>
+      <div class="cols" style="grid-template-columns:repeat(auto-fit,minmax(200px,1fr))" id="toy-mats"></div>
+    </div>
+    <div class="panel">
+      <h4>The attention matrix: who reads from whom</h4>
+      <div class="cols" style="align-items:start">
+        <svg class="chart" id="c-att" viewBox="0 0 420 400" role="img" aria-label="Attention weight matrix, tokens by tokens"></svg>
+        <div style="display:flex;flex-direction:column;gap:8px;font-size:.9rem">
+          <p>This grid has one row and one column per token, so it is 6 × 6 (in general, n tokens × n tokens).</p>
+          <ul>
+            <li><b>Row i</b> is token i doing the reading: its <span class="mq">query</span>.</li>
+            <li><b>Column j</b> is token j being read: its <span class="mk">key</span> and <span class="mv">value</span>.</li>
+            <li><b>Cell (i, j)</b> is the attention weight: the share of token j's value that flows into token i. It comes from the score q<sub>i</sub>·k<sub>j</sub> / 2, turned into a weight by a softmax across the row.</li>
+            <li>Each row adds up to 1, so each token takes a weighted average of the values it can see.</li>
+            <li>The grey upper-right half is the future: in a GPT-style model a token cannot read words that come after it.</li>
+          </ul>
+          <p>Read the bottom row: "it" puts 0.76 of its attention on "wheat". <b>Click any coloured cell</b>, or use the menus below, to work through how that number is computed.</p>
+        </div>
+      </div>
+      <h4>Worked through, one cell at a time</h4>
+      <div class="row">
+        <label class="ctl" for="qtok" style="flex:0 1 220px">Reading token i (query) <select id="qtok"></select></label>
+        <label class="ctl" for="ktok" style="flex:0 1 220px">Token j being read (key, value) <select id="ktok"></select></label>
+      </div>
+      <div id="att-steps" style="font-size:.9rem;display:flex;flex-direction:column;gap:14px"></div>
+      <p class="note">Real layers run many heads in parallel, each with its own slice of W<sub>q</sub>, W<sub>k</sub> and W<sub>v</sub> (GPT-3: 96 heads of d<sub>head</sub> = 128). W<sub>o</sub> then mixes the heads' outputs back into one d<sub>model</sub> vector. The paper treats each of W<sub>q</sub>, W<sub>k</sub>, W<sub>v</sub>, W<sub>o</sub> as one d<sub>model</sub> × d<sub>model</sub> matrix.</p>
+    </div>
+  </section>
+
+  <section class="stage"><div class="stage-head"><span class="step">1.4</span><h3>Matrix shapes: what d and k mean</h3></div>
+    <p>The paper writes a pretrained weight matrix as <span class="mono">W₀ ∈ ℝ<sup>d×k</sup></span>. It multiplies a column vector: <span class="mono">h = W₀x</span>, with x of length <b>k</b> (input) and h of length <b>d</b> (output). These are just the matrix's two dimensions. This <b>k</b> is not the attention key. For the attention matrices LoRA adapts, d = k = d<sub>model</sub>.</p>
+    <div class="panel">
+      <div class="row"><label class="ctl" for="model" style="flex:0 1 340px">Model <select id="model"></select></label></div>
+      <div class="scroll"><table id="t-shapes" style="min-width:560px"></table></div>
+      <div class="stat" id="shape-stat"></div>
+      <p class="note">Counts cover the six matrices per layer: 12·d<sub>model</sub>² per layer when the MLP width is 4·d<sub>model</sub>. Embeddings, biases and LayerNorms add a little more. For GPT-3 this gives about 174 B, the bulk of its 175 B.</p>
+    </div>
+  </section>
+</section>
+
+<!-- PART 2 -->
+<section class="part" id="lora">
+  <div class="part-head"><span class="eyebrow">Part 2</span><h2>LoRA: freeze W₀, learn a thin correction</h2>
+  <p>Fine-tuning changes each weight matrix from W₀ to W₀ + ΔW. In full fine-tuning ΔW is as large as W₀, so every task needs its own full copy of the model. LoRA bets that the <i>change</i> needed for a task has low rank, and writes it as the product of two thin matrices.</p></div>
+
+  <section class="stage"><div class="stage-head"><span class="step">2.1</span><h3>The reparametrisation</h3></div>
+    <div class="eq">
+      <div>h = <span class="mf">W₀</span>x + ΔWx = <span class="mf">W₀</span>x + (α/r)·<span class="ml">B</span><span class="ml">A</span>x</div>
+      <div class="muted">W₀ ∈ ℝ<sup>d×k</sup> frozen · B ∈ ℝ<sup>d×r</sup> trainable · A ∈ ℝ<sup>r×k</sup> trainable · r ≪ min(d, k)</div>
+    </div>
+    <ul style="font-size:.93rem">
+      <li><b>A reads</b> r numbers from the input: each of its r rows is a direction in input space. <b>B writes</b> those r numbers back into the d-dimensional output. The update can therefore only act through r directions. That is what "rank r" means.</li>
+      <li><b>Initialisation:</b> A is random Gaussian and B is zero, so BA = 0 and training starts from exactly the pretrained model.</li>
+      <li><b>Scaling α/r:</b> α is set once, to the first r tried, and not tuned. Changing r then needs no re-tuning of the learning rate.</li>
+      <li><b>Only A and B get gradients.</b> W₀ needs no gradient and no optimizer state. That is where the memory saving comes from.</li>
+    </ul>
+  </section>
+
+  <section class="stage"><div class="stage-head"><span class="step">2.2</span><h3>A toy update: how much rank does it need?</h3></div>
+    <p>Below, W₀ is a frozen 8 × 8 matrix. Suppose the update a task really needs, ΔW*, is mostly two directions plus a little noise. LoRA with rank r can only represent rank-r matrices. The best it can do is ΔW*'s top r singular directions, which is what training would approach here. Move r to see the fit improve and stop improving.</p>
+    <div class="panel">
+      <div class="row">
+        <div class="ctl" style="flex:0 1 260px"><label for="r-toy">LoRA rank r <output id="r-toy-out">2</output></label><input type="range" id="r-toy" min="1" max="8" step="1" value="2"></div>
+        <div class="seg" role="group" aria-label="Training stage" id="toy-stage"><button type="button" data-k="init" aria-pressed="false">at initialisation (B = 0)</button><button type="button" data-k="trained" aria-pressed="true">after training</button></div>
+      </div>
+      <svg class="chart" id="c-toy" viewBox="0 0 680 118" role="img" aria-label="W0, B, A, BA and merged W heatmaps"></svg>
+      <div class="legend"><span><span class="sw" style="background:var(--pos)"></span>positive entry</span><span><span class="sw" style="background:var(--neg)"></span>negative entry</span><span>darker = larger magnitude</span></div>
+      <div class="cols">
+        <div style="display:flex;flex-direction:column;gap:6px"><span class="label">Singular values of the needed update ΔW* (bars kept by LoRA in violet)</span><svg class="chart" id="c-sv" viewBox="0 0 420 180" role="img" aria-label="Singular values"></svg></div>
+        <div style="display:flex;flex-direction:column;gap:8px;justify-content:center"><div class="stat" id="toy-stat" style="flex-direction:column;gap:6px"></div></div>
+      </div>
+      <p class="note">This is the paper's hypothesis in miniature. If the needed update has a few large singular values and a tail of small ones, a small r captures nearly all of it. Section 7 of the paper checks this on GPT-3: r = 1 or 2 already matches larger ranks for W<sub>q</sub> and W<sub>v</sub>.</p>
+    </div>
+  </section>
+
+  <section class="stage"><div class="stage-head"><span class="step">2.3</span><h3>Counting parameters on a real model</h3></div>
+    <p>A full update of one d × k matrix has d·k numbers. LoRA's B and A together have r·(d + k). Choose a model, a rank and which matrices to adapt.</p>
+    <div class="panel">
+      <div class="row">
+        <label class="ctl" for="model2" style="flex:0 1 340px">Model <select id="model2"></select></label>
+        <div class="ctl" style="flex:0 1 220px"><label for="r-real">rank r <output id="r-real-out">4</output></label><input type="range" id="r-real" min="0" max="7" step="1" value="2"></div>
+      </div>
+      <div class="row" id="which" role="group" aria-label="Matrices to adapt">
+        <label class="chk"><input type="checkbox" id="w-q" checked> <span class="mat mq">W<sub>q</sub></span></label>
+        <label class="chk"><input type="checkbox" id="w-k"> <span class="mat mk">W<sub>k</sub></span></label>
+        <label class="chk"><input type="checkbox" id="w-v" checked> <span class="mat mv">W<sub>v</sub></span></label>
+        <label class="chk"><input type="checkbox" id="w-o"> <span class="mat mo">W<sub>o</sub></span></label>
+        <label class="chk"><input type="checkbox" id="w-mlp"> <span class="mat mm">MLP (not studied in the paper)</span></label>
+      </div>
+      <svg class="chart" id="c-count" viewBox="0 0 680 120" role="img" aria-label="Full fine-tuning versus LoRA trainable parameters, log scale"></svg>
+      <div class="stat" id="count-stat"></div>
+      <p class="note">Checkpoint size assumes 16-bit storage (2 bytes per number). The paper's own figure, GPT-3 with W<sub>q</sub> and W<sub>v</sub> at r = 4, is "≈ 18 M parameters, ≈ 35 MB"; the defaults above reproduce it.</p>
+    </div>
+  </section>
+
+  <section class="stage"><div class="stage-head"><span class="step">2.4</span><h3>Deployment: merge, swap, no extra latency</h3></div>
+    <p>After training, compute W = W₀ + BA once and store it in place of W₀. The model then has exactly its original shape and speed. To switch tasks, subtract BA and add another task's B′A′. Adapters, the main earlier alternative, insert extra small layers that must run one after another. That adds delay, worst when requests arrive one at a time.</p>
+    <div class="panel">
+      <span class="label">Inference time for one forward pass of GPT-2 medium (ms, paper's Table 1)</span>
+      <svg class="chart" id="c-lat" viewBox="0 0 680 210" role="img" aria-label="Inference latency comparison"></svg>
+      <div class="legend"><span><span class="sw" style="background:var(--lora)"></span>fine-tuned or merged LoRA</span><span><span class="sw" style="background:var(--warn)"></span><span>Adapter<sup>L</sup></span></span><span><span class="sw" style="background:var(--o)"></span><span>Adapter<sup>H</sup></span></span></div>
+      <p class="note">Bars are relative to the fine-tuned model at each setting. Labels give the extra time. If you keep A and B unmerged so that one batch can mix requests for different tasks, LoRA pays a small extra cost too. The paper notes this as a limitation.</p>
+    </div>
+  </section>
+</section>
+
+<!-- PART 3 -->
+<section class="part" id="eval">
+  <div class="part-head"><span class="eyebrow">Part 3</span><h2>How to evaluate a parameter-efficient method</h2>
+  <p>"Fewer parameters" alone is not the goal. The paper measures cost in several ways and quality on several kinds of task. A fair evaluation reports all of these together.</p></div>
+  <div class="panel"><div class="scroll"><table style="min-width:760px">
+    <thead><tr><th>Metric</th><th>What it measures</th><th>Paper's GPT-3 175B figure</th><th>Watch out for</th></tr></thead>
+    <tbody>
+      <tr><td><b>Trainable parameters</b></td><td>Numbers updated by the optimizer</td><td>175,256 M (full) → 4.7 M or 18 M</td><td>Says nothing about quality; compare at equal budgets</td></tr>
+      <tr><td><b>Checkpoint size per task</b></td><td>Disk and transfer cost of storing a task</td><td>350 GB → ≈ 35 MB; 100 tasks: 35 TB → 354 GB</td><td>The 350 GB base model is still needed at deployment</td></tr>
+      <tr><td><b>Training GPU memory</b></td><td>Weights + activations + gradients + optimizer state</td><td>1.2 TB → 350 GB (up to ⅔ less)</td><td>Frozen weights and activations still need memory; the saving comes from gradients and Adam states</td></tr>
+      <tr><td><b>Training throughput</b></td><td>Tokens processed per second per GPU</td><td>32.5 → 43.1 tokens/s per V100 (≈ 25% faster)</td><td>Depends on how the model is split across GPUs</td></tr>
+      <tr><td><b>Inference latency</b></td><td>Time per forward pass, especially at batch size 1</td><td>No added latency once merged; adapters add up to 30% (GPT-2 M)</td><td>Unmerged LoRA, used to batch several tasks at once, adds some</td></tr>
+      <tr><td><b>Task quality</b></td><td>Accuracy, correlation, BLEU, ROUGE… per benchmark</td><td>WikiSQL 73.4 vs 73.8 (FT); MNLI 91.7 vs 89.5; SAMSum R1 53.8 vs 52.0</td><td>Run-to-run variation (±0.5 on WikiSQL); baselines copied from other papers may differ in setup</td></tr>
+      <tr><td><b>Scaling with budget</b></td><td>Does quality keep improving as trainable parameters grow?</td><td>LoRA steady; prefix methods drop beyond 256 / 32 special tokens</td><td>A method that peaks early can look good at one budget only</td></tr>
+      <tr><td><b>Usable sequence length</b></td><td>Context left for the actual task input</td><td>Unchanged for LoRA; prefix tuning spends part of it</td><td>Often omitted from comparisons</td></tr>
+    </tbody></table></div></div>
+
+  <section class="stage"><div class="stage-head"><span class="step">3.1</span><h3>Quality against trainable parameters, from the paper's tables</h3></div>
+    <div class="panel">
+      <div class="row"><label class="ctl" for="bench" style="flex:0 1 380px">Benchmark <select id="bench"></select></label></div>
+      <svg class="chart" id="c-bench" viewBox="0 0 680 280" role="img" aria-label="Score against trainable parameters"></svg>
+      <div class="scroll"><table id="t-bench" style="min-width:480px"></table></div>
+      <p class="note" id="bench-note"></p>
+    </div>
+  </section>
+</section>
+
+<!-- PART 4 -->
+<section class="part" id="design">
+  <div class="part-head"><span class="eyebrow">Part 4</span><h2>Design decisions</h2>
+  <p>One common confusion first. <b>d and k are not choices</b>: they are fixed by the model, the dimensions of the matrix you adapt. The knobs LoRA gives you are the rank <b>r</b>, <b>which matrices</b> get B and A, the scale <b>α</b>, and whether to <b>merge</b> at deployment.</p></div>
+
+  <section class="stage"><div class="stage-head"><span class="step">4.1</span><h3>Which matrices, at a fixed budget</h3></div>
+    <p>The paper fixed 18 M trainable parameters on GPT-3. That buys r = 8 on one matrix type, r = 4 on two, or r = 2 on all four, across all 96 layers.</p>
+    <div class="panel">
+      <div class="row"><div class="seg" role="group" aria-label="Task" id="t5-task"><button type="button" data-k="0" aria-pressed="true">WikiSQL</button><button type="button" data-k="1" aria-pressed="false">MultiNLI</button></div></div>
+      <svg class="chart" id="c-t5" viewBox="0 0 680 236" role="img" aria-label="Accuracy by adapted matrices at equal budget"></svg>
+      <p class="callout">Spreading a small rank across W<sub>q</sub> and W<sub>v</sub> beats a large rank on one matrix. Putting the whole budget on W<sub>q</sub> or W<sub>k</sub> alone is clearly worse. Most of the paper's experiments therefore adapt W<sub>q</sub> and W<sub>v</sub> only.</p>
+    </div>
+  </section>
+
+  <section class="stage"><div class="stage-head"><span class="step">4.2</span><h3>Choosing r</h3></div>
+    <div class="panel">
+      <div class="row"><div class="seg" role="group" aria-label="Task" id="t6-task"><button type="button" data-k="0" aria-pressed="true">WikiSQL</button><button type="button" data-k="1" aria-pressed="false">MultiNLI</button></div></div>
+      <svg class="chart" id="c-t6" viewBox="0 0 680 240" role="img" aria-label="Accuracy against rank"></svg>
+      <div class="legend"><span><span class="sw" style="background:var(--q)"></span><span>W<sub>q</sub> only</span></span><span><span class="sw" style="background:var(--lora)"></span><span>W<sub>q</sub>, W<sub>v</sub></span></span><span><span class="sw" style="background:var(--o)"></span><span>W<sub>q</sub>, W<sub>k</sub>, W<sub>v</sub>, W<sub>o</sub></span></span><span>shaded band: run-to-run noise around the best value</span></div>
+      <p class="note">The x-axis is log scale; the paper tested r = 1, 2, 4, 8 and 64. Curves are almost flat: from r = 1 to 64, results move about as much as the run-to-run noise. The paper adds a caveat: a task far from pretraining, such as a new language, may need a much larger r or full fine-tuning.</p>
+    </div>
+  </section>
+
+  <section class="stage"><div class="stage-head"><span class="step">4.3</span><h3>The other choices</h3></div>
+    <div class="panel"><div class="scroll"><table style="min-width:640px">
+      <thead><tr><th>Decision</th><th>Paper's choice</th><th>Why, and what to consider</th></tr></thead>
+      <tbody>
+        <tr><td>Rank r</td><td>1–8 typical (4 or 8 on GLUE, 16 on DeBERTa XXL)</td><td>Start small. Raise it if the task is far from pretraining or quality plateaus below full fine-tuning.</td></tr>
+        <tr><td>Matrices</td><td>W<sub>q</sub> and W<sub>v</sub></td><td>Best at a fixed budget in Table 5. The MLP, biases and LayerNorms were left frozen and untested ("future work").</td></tr>
+        <tr><td>Scale α</td><td>Set to the first r tried, not tuned</td><td>With Adam, tuning α is roughly the same as tuning the learning rate; the α/r factor keeps a learning rate valid across r.</td></tr>
+        <tr><td>Initialisation</td><td>A Gaussian, B = 0</td><td>Training starts exactly at the pretrained model, so early steps cannot damage it.</td></tr>
+        <tr><td>Merge at deployment</td><td>Merge (W = W₀ + BA)</td><td>Zero extra latency. Keep unmerged only if one batch must serve several tasks.</td></tr>
+        <tr><td>Combine with other methods</td><td>LoRA + prefix tuning in Appendix E</td><td>LoRA changes weights and prefix tuning changes inputs, so the two can be used together.</td></tr>
+        <tr><td>Optimizer</td><td>Adam (AdamW)</td><td>Most of the memory saving comes from not keeping Adam's two states for frozen weights.</td></tr>
+      </tbody></table></div></div>
+  </section>
+</section>
+
+<!-- PART 5 -->
+<section class="part" id="results">
+  <div class="part-head"><span class="eyebrow">Part 5</span><h2>Standout results</h2></div>
+  <div class="cards">
+    <div class="card"><span class="big">10,000×</span><p>fewer trainable parameters than full fine-tuning on GPT-3 175B, with equal or better quality on all three GPT-3 tasks.</p><span class="src">Abstract; Table 4</span></div>
+    <div class="card"><span class="big">1.2 TB → 350 GB</span><p>training GPU memory on GPT-3, because frozen weights need no gradients or Adam state. Training also ran about 25% faster.</p><span class="src">Section 4.2</span></div>
+    <div class="card"><span class="big">350 GB → 35 MB</span><p>per-task checkpoint. A hundred tasks fit in about 354 GB instead of 35 TB.</p><span class="src">Section 4.2, footnote 4</span></div>
+    <div class="card"><span class="big">0 ms</span><p>added inference time once merged. Adapters added 20–30% at batch size 1 on GPT-2 medium.</p><span class="src">Table 1</span></div>
+    <div class="card"><span class="big">91.7 vs 89.5</span><p>MultiNLI accuracy on GPT-3: LoRA with 4.7 M trainable parameters beat full fine-tuning of all 175 B.</p><span class="src">Table 4</span></div>
+    <div class="card"><span class="big">r = 1</span><p>is enough when adapting both W<sub>q</sub> and W<sub>v</sub> on GPT-3: 73.4 on WikiSQL against 73.5 at r = 64.</p><span class="src">Table 6</span></div>
+    <div class="card"><span class="big">1 direction</span><p>is shared between the updates learned at r = 8 and r = 64; the remaining directions look like noise. This is evidence that the useful update really is low-rank.</p><span class="src">Section 7.2, Figure 3</span></div>
+    <div class="card"><span class="big">≈ 21×</span><p>amplification: ΔW boosts directions that W already contains but does not emphasise, rather than its dominant ones. Fine-tuning seems to turn up features the pretrained model already has.</p><span class="src">Section 7.3, Table 7</span></div>
+  </div>
+  <p class="note">Two cautions when reading these. On GLUE, several fine-tuning and adapter numbers are copied from earlier papers, so setups differ: RoBERTa-base fine-tuning, for instance, scored 78.7 on RTE against LoRA's 86.6. And GPT-3 results come from one run per setting, with typical spread reported instead of per-entry error bars.</p>
+</section>
+
+<!-- APPENDIX -->
+<section class="part" id="training">
+  <div class="part-head"><span class="eyebrow">Appendix</span><h2>How a transformer gets trained</h2>
+  <p>Nobody writes the numbers in W<sub>q</sub>, W<sub>k</sub>, W<sub>v</sub> or W<sub>o</sub>. They start random and are adjusted, a tiny step at a time, to make the model better at predicting the next word. This appendix shows that loop on the toy sentence from Part 1: the error being reduced, the chain rule that tells each weight which way to move, a live training run, and why heads end up doing different jobs.</p></div>
+
+  <section class="stage"><div class="stage-head"><span class="step">A.1</span><h3>What is being minimised: surprise at the next word</h3></div>
+    <p>Pretraining shows the model real text. At every position it outputs a probability for every word in its vocabulary, and the loss is <b>−log(probability given to the word that actually came next)</b>. A confident correct guess costs almost nothing; a confident wrong guess costs a lot. The loss is averaged over every position of every text: about 300 billion tokens for GPT-3.</p>
+    <div class="panel">
+      <span class="label">After "farmers harvested wheat and sold it at the …", suppose the model predicts:</span>
+      <div class="cols">
+        <div class="scroll"><table style="width:auto" id="nt-table"></table></div>
+        <div style="display:flex;flex-direction:column;gap:8px">
+          <div class="ctl" style="flex:0 0 auto"><label for="p-true">Probability given to the true next word, "mandi" <output id="p-true-out">0.40</output></label><input type="range" id="p-true" min="0.01" max="0.99" step="0.01" value="0.40"></div>
+          <svg class="chart" id="c-nll" viewBox="0 0 420 200" role="img" aria-label="Loss as a function of the probability of the true word"></svg>
+        </div>
+      </div>
+      <p class="note">Training never sees "the right attention pattern" or "the right W<sub>q</sub>". It only sees this number. Everything inside the model is shaped indirectly, by whatever lowers it.</p>
+    </div>
+  </section>
+
+  <section class="stage"><div class="stage-head"><span class="step">A.2</span><h3>The chain rule, briefly</h3></div>
+    <p>To lower the loss we need, for every weight, the answer to: "if I increase this weight slightly, does the loss go up or down, and by how much?" That is the derivative ∂loss/∂weight. The loss depends on a weight only through a chain of intermediate quantities, and the <b>chain rule</b> says the derivative of a chain is the product of the derivatives of its links.</p>
+    <div class="panel">
+      <div class="eq"><div>f(x) = (3x + 1)²&nbsp;&nbsp;&nbsp;<span class="muted">is a chain: x → y = 3x + 1 → f = y²</span></div><div>df/dx = df/dy · dy/dx = 2y · 3 = 6y</div></div>
+      <div class="ctl" style="flex:0 0 auto;max-width:320px"><label for="cr-x">x <output id="cr-x-out">1.0</output></label><input type="range" id="cr-x" min="-2" max="2" step="0.1" value="1"></div>
+      <div class="stat" id="cr-stat" style="flex-direction:column;gap:4px"></div>
+      <p style="font-size:.93rem">A transformer is the same idea with many more links. For the weight W<sub>q</sub>[2][4] from Part 1, the chain from weight to loss is:</p>
+      <div class="scroll"><div id="chain" style="display:flex;align-items:center;gap:6px;min-width:820px;font-size:.82rem"></div></div>
+      <p class="note">∂loss/∂W<sub>q</sub>[2][4] is the product of the local derivatives along this chain, summed over every path by which the weight affects the loss. <b>Backpropagation</b> computes these products for all weights at once by starting at the loss and working backwards, reusing each shared piece. It costs roughly twice a forward pass, whether the model has four weights or 175 billion.</p>
+    </div>
+  </section>
+
+  <section class="stage"><div class="stage-head"><span class="step">A.3</span><h3>One gradient, worked out on the toy</h3></div>
+    <p>Suppose the loss would drop if "it" attended more to "wheat", because knowing that "it" is the wheat helps predict "mandi". Then the chain says: push the score s = q<sub>it</sub> · k<sub>wheat</sub> / 2 up. How does s respond to each weight? Since q<sub>it</sub> = W<sub>q</sub>x<sub>it</sub> and k<sub>wheat</sub> = W<sub>k</sub>x<sub>wheat</sub>:</p>
+    <div class="eq"><div>∂s/∂W<sub>q</sub> = k<sub>wheat</sub> · x<sub>it</sub><sup>T</sup> / 2&nbsp;&nbsp;&nbsp;<span class="muted">(an outer product: column vector times row vector)</span></div><div>∂s/∂W<sub>k</sub> = q<sub>it</sub> · x<sub>wheat</sub><sup>T</sup> / 2</div></div>
+    <div class="panel"><div class="cols" id="grad-mats"></div>
+    <p class="callout">The gradient for W<sub>q</sub> has a single non-zero entry, row 2, column e₄: exactly where Part 1 hand-placed the 6 that makes "refers back" search for "crop". Gradient descent finds that entry on its own, because it lowers the loss. In general, entry (r, c) of ∂s/∂W<sub>q</sub> is (key slot r of the token being read) × (feature c of the reader). It grows the link between what the reader is and what the read token advertises.</p></div>
+  </section>
+
+  <section class="stage"><div class="stage-head"><span class="step">A.4</span><h3>Training the toy attention, live</h3></div>
+    <p>Here W<sub>q</sub> and W<sub>k</sub> start as random numbers. In place of the full next-word loss, the toy uses a stand-in with the same form: −log of the attention weight on the right token, for two cases, "it" → "wheat" and "sold" → "farmers". Each step computes the gradient by the chain rule and moves every weight a little against it. Switch to LoRA to train only a low-rank update to W<sub>q</sub>, with W<sub>k</sub> frozen, as in Part 2.</p>
+    <div class="panel">
+      <div class="row">
+        <label class="ctl" for="tr-mode" style="flex:0 1 330px">What is trained <select id="tr-mode"><option value="full">Full: every entry of W_q and W_k</option><option value="lora1">LoRA r = 1 on W_q (W_k frozen)</option><option value="lora2">LoRA r = 2 on W_q (W_k frozen)</option></select></label>
+        <div class="ctl" style="flex:0 1 200px"><label for="tr-lr">learning rate <output id="tr-lr-out">0.30</output></label><input type="range" id="tr-lr" min="0.05" max="1" step="0.05" value="0.3"></div>
+        <div class="seg" role="group" aria-label="Training steps" id="tr-btns"><button type="button" data-k="1" aria-pressed="false">1 step</button><button type="button" data-k="10" aria-pressed="false">10 steps</button><button type="button" data-k="100" aria-pressed="false">100 steps</button><button type="button" data-k="reset" aria-pressed="false">reset</button></div>
+      </div>
+      <div class="stat" id="tr-stat"></div>
+      <div class="cols">
+        <div style="display:flex;flex-direction:column;gap:6px"><span class="label">Loss over training steps</span><svg class="chart" id="c-tr-loss" viewBox="0 0 420 200" role="img" aria-label="Loss curve"></svg></div>
+        <div style="display:flex;flex-direction:column;gap:6px"><span class="label">Attention rows for "it" and "sold" (target outlined)</span><svg class="chart" id="c-tr-att" viewBox="0 0 420 200" role="img" aria-label="Attention rows"></svg></div>
+      </div>
+      <div class="cols" id="tr-mats" style="grid-template-columns:repeat(auto-fit,minmax(250px,1fr))"></div>
+      <p class="note" id="tr-note"></p>
+    </div>
+  </section>
+
+  <section class="stage"><div class="stage-head"><span class="step">A.5</span><h3>How values and the output matrix learn</h3></div>
+    <p>W<sub>q</sub> and W<sub>k</sub> receive gradient through the scores, so they learn <i>who to attend to</i>. W<sub>v</sub> and W<sub>o</sub> receive gradient through what is copied, so they learn <i>what to move and where to put it</i>. For the output of "it":</p>
+    <div class="eq"><div>out<sub>it</sub> = W<sub>o</sub> · Σ<sub>j</sub> a<sub>it,j</sub> · W<sub>v</sub>x<sub>j</sub></div><div>∂loss/∂W<sub>v</sub> = Σ<sub>j</sub> a<sub>it,j</sub> · (W<sub>o</sub><sup>T</sup>g) · x<sub>j</sub><sup>T</sup>&nbsp;&nbsp;&nbsp;<span class="muted">g = ∂loss/∂out<sub>it</sub>, the error signal arriving from later layers</span></div></div>
+    <ul style="font-size:.93rem">
+      <li>Each token's contribution to W<sub>v</sub>'s gradient is weighted by how much it was attended to. With "it" giving 0.76 to "wheat", wheat's features get 0.76 of the push; tokens that were ignored barely shape W<sub>v</sub>.</li>
+      <li>If later layers would predict "mandi" better when "it" carries the crop feature, g points towards crop, and W<sub>v</sub> is pushed to copy e₂ out of whatever is attended to.</li>
+      <li>Only the products W<sub>q</sub><sup>T</sup>W<sub>k</sub> (which decides the scores) and W<sub>o</sub>W<sub>v</sub> (which decides what is written) matter for the output. Many different pairs of matrices give the same model, so trained matrices rarely look as tidy as Part 1's hand-set ones. Interpretability research therefore studies these products, calling them a head's QK and OV circuits.</li>
+    </ul>
+  </section>
+
+  <section class="stage"><div class="stage-head"><span class="step">A.6</span><h3>Why different heads learn different relationships</h3></div>
+    <p>Standard training has no rule that forces heads apart. Specialisation comes from four pressures, and it is only partial.</p>
+    <div class="panel">
+      <h4>1 · Random starting values break the symmetry</h4>
+      <p style="font-size:.93rem">Two heads train together below on the same objective as A.4, with their attention averaged. If they start identical, they receive identical gradients at every step and stay exact copies forever. A second head would then add nothing. Random starting values send them down different paths.</p>
+      <div class="row"><div class="seg" role="group" aria-label="Initialisation" id="sym-init"><button type="button" data-k="same" aria-pressed="true">identical start</button><button type="button" data-k="rand" aria-pressed="false">random start</button></div></div>
+      <svg class="chart" id="c-sym" viewBox="0 0 680 190" role="img" aria-label="Two heads' attention after training"></svg>
+      <div class="stat" id="sym-stat"></div>
+    </div>
+    <div class="cols">
+      <div class="panel"><h4>2 · Each head is narrow</h4><p style="font-size:.9rem">A GPT-3 head works in 128 of the 12,288 dimensions and has its own softmax, which usually concentrates on a few tokens. One head cannot follow the subject, the previous word and an open bracket at the same time.</p></div>
+      <div class="panel"><h4>3 · Heads share the remaining error</h4><p style="font-size:.9rem">All heads write into the same stream, so each head's gradient reflects the error still left after the others. If one head already tracks the previous token, a second one doing the same lowers the loss very little; the gradient favours whatever is still unexplained.</p></div>
+      <div class="panel"><h4>4 · Later layers build on earlier ones</h4><p style="font-size:.9rem">A head in layer 10 reads what heads in layers 1–9 wrote. So it can learn relationships between relationships. An "induction head" uses an earlier previous-token head to find where the current word appeared before, and copies what followed it.</p></div>
+    </div>
+    <div class="panel"><span class="label">Head types found in trained models</span><div class="scroll"><table style="min-width:560px"><thead><tr><th>Head type</th><th>Attends from → to</th><th>Reported in</th></tr></thead><tbody>
+      <tr><td>Previous-token</td><td>each word → the word just before it</td><td>Clark et al. 2019 (BERT); Olsson et al. 2022</td></tr>
+      <tr><td>Syntactic</td><td>verb → its object, noun → its determiner</td><td>Clark et al. 2019; Voita et al. 2019</td></tr>
+      <tr><td>Coreference</td><td>pronoun → the noun it refers to ("it" → "wheat")</td><td>Clark et al. 2019</td></tr>
+      <tr><td>Rare-word</td><td>many words → the least frequent word in the sentence</td><td>Voita et al. 2019</td></tr>
+      <tr><td>Induction</td><td>current word → the word after its previous occurrence</td><td>Olsson et al. 2022</td></tr>
+    </tbody></table></div>
+    <p class="note">Specialisation is partial: Michel et al. (2019) and Voita et al. (2019) removed large fractions of heads with little loss in quality, and found that a few specialised heads do most of the work. Some research adds an explicit penalty for heads that agree (e.g. Li et al. 2018, "disagreement regularisation"), but GPT-3 and similar models do not. These references are given from memory, as pointers rather than checked citations.</p></div>
+  </section>
+
+  <section class="stage"><div class="stage-head"><span class="step">A.7</span><h3>Pretraining, fine-tuning and LoRA: the same loop, different freedom</h3></div>
+    <div class="panel"><div class="scroll"><table style="min-width:640px"><thead><tr><th></th><th>Starts from</th><th>Data and loss</th><th>Which numbers the gradient may change</th></tr></thead><tbody>
+      <tr><td><b>Pretraining</b></td><td>random weights</td><td>huge general text; next-word loss</td><td>all of them</td></tr>
+      <tr><td><b>Full fine-tuning</b></td><td>pretrained weights</td><td>small task set (e.g. question → SQL); next-word loss on the answer</td><td>all of them</td></tr>
+      <tr><td><b>LoRA</b></td><td>pretrained weights, frozen; B = 0, A random</td><td>same as fine-tuning</td><td>only B and A beside the chosen matrices</td></tr>
+    </tbody></table></div>
+    <p style="font-size:.93rem">The chain rule simply takes one more link for LoRA. With W = W₀ + BA and G = ∂loss/∂W, the same G as in full fine-tuning:</p>
+    <div class="eq"><div>∂loss/∂B = G · A<sup>T</sup>&nbsp;&nbsp;&nbsp;&nbsp;∂loss/∂A = B<sup>T</sup> · G</div></div>
+    <p style="font-size:.93rem">At the first step B = 0, so A gets no gradient. But B does, because A is random and G · A<sup>T</sup> is not zero. After one step B is non-zero, and both start learning. This is why the paper can start B at zero, so that the model begins exactly at the pretrained one, and still train. You can see it in A.4: in LoRA mode, B leaves zero at step 1.</p></div>
+  </section>
+</section>
+
+<footer class="foot">
+  <p><b>What is real and what is illustrative.</b> The attention example, the 8 × 8 matrices and the needed update ΔW* are toy constructions. The toy "trained" LoRA is the best rank-r fit, which training would approach but not necessarily reach. Model sizes, parameter counts and every number in Parts 2.4, 3, 4 and 5 come from the paper.</p>
+  <p>Source: E. J. Hu, Y. Shen, P. Wallis, Z. Allen-Zhu, Y. Li, S. Wang, L. Wang, W. Chen, “LoRA: Low-Rank Adaptation of Large Language Models”, <a href="https://arxiv.org/abs/2106.09685" target="_blank" rel="noopener">arXiv:2106.09685</a> (v2, 2021); ICLR 2022.</p>
+</footer>
+</div>
+
+<script>
+(function(){
+"use strict";
+function $(id){ return document.getElementById(id); }
+function css(n){ return getComputedStyle(document.documentElement).getPropertyValue(n).trim(); }
+function seg(id,fn){ var el=$(id); el.addEventListener("click",function(e){ var b=e.target.closest("button"); if(!b) return; el.querySelectorAll("button").forEach(function(x){ x.setAttribute("aria-pressed",x===b?"true":"false"); }); fn(b.dataset.k); }); }
+function fmtN(n){ if(n>=1e9) return (n/1e9).toFixed(n>=1e10?0:1)+" B"; if(n>=1e6) return (n/1e6).toFixed(n>=1e7?1:2)+" M"; if(n>=1e3) return (n/1e3).toFixed(1)+" K"; return String(Math.round(n)); }
+function fmtB(b){ if(b>=1e12) return (b/1e12).toFixed(1)+" TB"; if(b>=1e9) return (b/1e9).toFixed(1)+" GB"; if(b>=1e6) return (b/1e6).toFixed(1)+" MB"; return (b/1e3).toFixed(0)+" KB"; }
+function esc(s){ return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;"); }
+
+// ---------- 1.1 / 1.3 toy attention ----------
+var TOK=["farmers","harvested","wheat","and","sold","it"], FEAT=["e₁","e₂","e₃","e₄"], FEATN=["person","crop","action","refers back"];
+var X=[[1,0,0,0],[0,0.3,1,0],[0,1,0,0],[0,0,0,0],[0,0,1,0],[0,0,0,1]];
+var WQ=[[0,0,4,0],[0,0,0,6],[0,0,0,0],[0,0,0,0]], WK=[[1,0,0,0],[0,1,0,0],[0,0,0,0],[0,0,0,0]], WV=[[1,0,0,0],[0,1,0,0],[0,0,0.5,0],[0,0,0,0]], WO=[[1,0,0,0],[0,1,0,0],[0,0,1,0],[0,0,0,1]];
+function mv(M,x){ return M.map(function(r){ return r.reduce(function(s,v,j){ return s+v*x[j]; },0); }); }
+function dot(a,b){ return a.reduce(function(s,v,i){ return s+v*b[i]; },0); }
+var Qs=X.map(function(x){ return mv(WQ,x); }), Ks=X.map(function(x){ return mv(WK,x); }), Vs=X.map(function(x){ return mv(WV,x); });
+var ATT=Qs.map(function(q,i){ var sc=Ks.map(function(k,j){ return j<=i?dot(q,k)/2:-Infinity; }), m=Math.max.apply(null,sc.filter(isFinite)), e=sc.map(function(s){ return isFinite(s)?Math.exp(s-m):0; }), z=e.reduce(function(a,b){ return a+b; },0); return {sc:sc,w:e.map(function(v){ return v/z; })}; });
+function vecStr(v){ return "["+v.map(function(x){ return (Math.abs(x)<0.005?0:x).toFixed(2).replace(/\.00$/,""); }).join(", ")+"]"; }
+function buildEmb(){ var h='<thead><tr><th>token</th>'+FEAT.map(function(f,i){ return '<th class="num" style="text-transform:none">'+f+'<br><span style="text-transform:none;letter-spacing:0;font-weight:400">(toy: '+FEATN[i]+')</span></th>'; }).join("")+'</tr></thead><tbody>';
+  TOK.forEach(function(t,i){ h+='<tr><td><b>'+t+'</b></td>'+X[i].map(function(v){ return '<td class="num">'+v+'</td>'; }).join("")+'</tr>'; }); $("t-emb").innerHTML=h+'</tbody>';
+  $("qtok").innerHTML=TOK.map(function(t,i){ return '<option value="'+i+'"'+(i===5?' selected':'')+'>'+t+'</option>'; }).join(""); }
+
+var MATS=[["W<sub>q</sub> query","mq",WQ,"Row 1 reads e₃ (action) × 4 into query slot 1; row 2 reads e₄ (refers back) × 6 into query slot 2. Because a query slot is compared with the same key slot, a verb searches slot 1 (person) and a pronoun searches slot 2 (crop)."],
+ ["W<sub>k</sub> key","mk",WK,"Copies e₁ (person) and e₂ (crop) into the key and drops e₃ and e₄. Tokens advertise only what others search for, so a verb does not match another verb."],
+ ["W<sub>v</sub> value","mv",WV,"Passes on person and crop in full and action at half strength, never the refers-back flag. This is what a chosen token hands over."],
+ ["W<sub>o</sub> output","mo",WO,"Identity here: each gathered number is written back into the slot of the same name. With several heads, W<sub>o</sub> would also blend the heads' results."]];
+function matHTML(M,cls){ return '<table style="width:auto;font-family:var(--f-mono);font-size:.8rem"><thead><tr><th></th>'+FEAT.map(function(f){ return '<th class="num" style="padding:3px 7px;text-transform:none">'+f+'</th>'; }).join("")+'</tr></thead><tbody>'+M.map(function(r,i){ return '<tr><th style="padding:3px 7px;text-transform:none" class="'+cls+'">'+(i+1)+'</th>'+r.map(function(v){ return '<td class="num" style="padding:3px 7px'+(v?';font-weight:600':';color:var(--muted)')+'">'+v+'</td>'; }).join("")+'</tr>'; }).join("")+'</tbody></table>'; }
+function buildMats(){ $("toy-mats").innerHTML=MATS.map(function(m){ return '<div style="display:flex;flex-direction:column;gap:6px;min-width:0"><b class="mat '+m[1]+'">'+m[0]+'</b><div class="scroll">'+matHTML(m[2],m[1])+'</div><p style="font-size:.83rem" class="muted">'+m[3]+'</p></div>'; }).join(""); }
+function n2(v){ return (Math.abs(v)<0.005?0:+v.toFixed(2)); }
+function workRows(M,x,name,cls){ return M.map(function(r,i){ var terms=r.map(function(w,j){ return w+'×'+x[j]; }).join(' + '), val=dot(r,x); return '<tr><td class="'+cls+'" style="white-space:nowrap">'+name+'<sub>'+(i+1)+'</sub></td><td class="mono" style="font-size:.78rem">'+terms+'</td><td class="num"><b>'+n2(val)+'</b></td></tr>'; }).join(""); }
+function stepBox(n,title,body){ return '<div class="panel" style="padding:12px;gap:6px;background:var(--bg)"><span class="label">'+n+' · '+title+'</span>'+body+'</div>'; }
+function workTable(M,x,name,cls,rowLabel,vname){ vname=vname||'x'; return '<div class="scroll"><table style="width:auto"><tbody>'+M.map(function(r,i){ var terms=r.map(function(w,j){ return '<span'+(w&&x[j]?' style="color:var(--ink);font-weight:600"':' class="muted"')+'>'+w+'×'+n2(x[j])+'</span>'; }).join(' + '); return '<tr><td class="'+cls+'" style="white-space:nowrap">'+name+'<sub>'+(i+1)+'</sub> = row '+(i+1)+' of '+rowLabel+' · '+vname+'</td><td class="mono" style="font-size:.8rem">'+terms+'</td><td class="num">= <b>'+n2(dot(r,x))+'</b></td></tr>'; }).join("")+'</tbody></table></div>'; }
+function fillKtok(){ var qi=+$("qtok").value, kj=Math.min(+$("ktok").value||0,qi); $("ktok").innerHTML=TOK.slice(0,qi+1).map(function(t,j){ return '<option value="'+j+'">'+t+'</option>'; }).join(""); $("ktok").value=String(kj); }
+var attSel={q:5,k:2};
+function drawAtt(){ var qi=attSel.q, kj=attSel.k, svg=$("c-att"), L=78, T=72, c=54, s='';
+  $("qtok").value=String(qi); fillKtok(); $("ktok").value=String(kj);
+  TOK.forEach(function(t,j){ s+='<text x="'+(L+j*c+c/2)+'" y="'+(T-8)+'" font-size="11" text-anchor="start" transform="rotate(-35 '+(L+j*c+c/2)+' '+(T-8)+')" fill="'+(j===kj?'var(--ink)':'var(--muted)')+'" font-weight="'+(j===kj?600:400)+'">'+t+'</text>'; });
+  s+='<text x="'+(L+3*c)+'" y="12" font-size="10.5" text-anchor="middle" fill="var(--muted)">column j: token being read (key, value)</text>';
+  s+='<text x="10" y="'+(T+3*c)+'" font-size="10.5" text-anchor="middle" fill="var(--muted)" transform="rotate(-90 10 '+(T+3*c)+')">row i: token reading (query)</text>';
+  ATT.forEach(function(a,i){ s+='<text x="'+(L-6)+'" y="'+(T+i*c+c/2+4)+'" font-size="11" text-anchor="end" fill="'+(i===qi?'var(--ink)':'var(--muted)')+'" font-weight="'+(i===qi?600:400)+'">'+TOK[i]+'</text>';
+    a.w.forEach(function(w,j){ var x=L+j*c, y=T+i*c; if(j>i){ s+='<rect x="'+x+'" y="'+y+'" width="'+(c-3)+'" height="'+(c-3)+'" rx="4" fill="var(--line)" fill-opacity="0.5"/>'; return; }
+      var sel=i===qi&&j===kj; s+='<g class="cell" data-i="'+i+'" data-j="'+j+'" style="cursor:pointer"><rect x="'+x+'" y="'+y+'" width="'+(c-3)+'" height="'+(c-3)+'" rx="4" fill="var(--q)" fill-opacity="'+(0.08+0.92*w).toFixed(2)+'"'+(sel?' stroke="var(--o)" stroke-width="3"':i===qi?' stroke="var(--ink)" stroke-width="1"':'')+'/><text x="'+(x+c/2-1.5)+'" y="'+(y+c/2+3)+'" font-size="10.5" text-anchor="middle" font-family="var(--f-mono)" fill="'+(w>0.5?'var(--surface)':'var(--ink)')+'">'+w.toFixed(2)+'</text></g>'; }); });
+  svg.innerHTML=s;
+  var a=ATT[qi], xq=X[qi], xk=X[kj], q=Qs[qi], k=Ks[kj], v=Vs[kj];
+  var exps=a.sc.slice(0,qi+1).map(function(sc){ return Math.exp(sc); }), Z=exps.reduce(function(p,c2){ return p+c2; },0);
+  var vsum=[0,0,0,0]; a.w.forEach(function(w,j){ Vs[j].forEach(function(vv,d){ vsum[d]+=w*vv; }); }); var out=mv(WO,vsum), resid=xq.map(function(vv,d){ return vv+out[d]; });
+  var tq=TOK[qi], tk=TOK[kj], qz=q.every(function(z){ return z===0; }), kz=k.every(function(z){ return z===0; });
+  var h='';
+  h+=stepBox(1,'the two embeddings','<div class="mono">x<sub>'+tq+'</sub> = '+vecStr(xq)+'&nbsp;&nbsp;&nbsp;<span class="muted">(the reader)</span></div><div class="mono">x<sub>'+tk+'</sub> = '+vecStr(xk)+'&nbsp;&nbsp;&nbsp;<span class="muted">(the one being read)</span></div>');
+  h+=stepBox(2,'<span class="mq">query</span> of "'+tq+'": q = W<sub>q</sub> · x<sub>'+tq+'</sub>',workTable(WQ,xq,"q","mq","W<sub>q</sub>")+'<div class="mono">q = '+vecStr(q)+'</div><p class="muted" style="font-size:.84rem">Each slot of q is one row of W<sub>q</sub> multiplied entry by entry with x and added up. '+(qz?'Every non-zero weight in W<sub>q</sub> meets a zero in x, so the query is all zeros: "'+tq+'" is not searching for anything and will spread its attention evenly.':qi===5?'Only e₄ of x is non-zero, and only row 2 of W<sub>q</sub> has a weight on e₄ (6), so q = [0, 6, 0, 0]: "it" searches slot 2.':'x has e₃ (action) = 1 and row 1 of W<sub>q</sub> has 4 on e₃, so q₁ = 4: the verb searches slot 1.')+'</p>');
+  h+=stepBox(3,'<span class="mk">key</span> of "'+tk+'": k = W<sub>k</sub> · x<sub>'+tk+'</sub>',workTable(WK,xk,"k","mk","W<sub>k</sub>")+'<div class="mono">k = '+vecStr(k)+'</div><p class="muted" style="font-size:.84rem">The same kind of multiplication, with a different matrix. W<sub>k</sub> copies e₁ (person) into slot 1 and e₂ (crop) into slot 2, and drops e₃ and e₄. '+(kz?'"'+tk+'" has neither person nor crop, so its key is all zeros: no query can single it out.':'So the key of "'+tk+'" advertises '+(k[0]&&k[1]?'person and crop':k[0]?'person in slot 1':'crop in slot 2')+'.')+'</p>');
+  var terms=q.map(function(qq,d){ return '<span'+(qq&&k[d]?' style="color:var(--ink);font-weight:600"':' class="muted"')+'>'+n2(qq)+'×'+n2(k[d])+'</span>'; }).join(' + ');
+  h+=stepBox(4,'score: how well the query matches the key','<div class="mono">q · k = '+terms+' = <b>'+n2(dot(q,k))+'</b></div><div class="mono">score = q · k / √4 = '+n2(dot(q,k))+' / 2 = <b>'+a.sc[kj].toFixed(2)+'</b></div><p class="muted" style="font-size:.84rem">Slot by slot, a query slot is multiplied by the same key slot. The score is large only where the query asks for something and the key has it. '+(dot(q,k)?'Here they meet in slot '+(q.findIndex(function(qq,d){ return qq&&k[d]; })+1)+'.':'Here they never meet, so the score is 0.')+'</p>');
+  var srow=TOK.slice(0,qi+1).map(function(t,j){ return '<tr'+(j===kj?' style="background:var(--lora-soft)"':'')+'><td>'+t+'</td><td class="num">'+a.sc[j].toFixed(2)+'</td><td class="num">'+exps[j].toFixed(2)+'</td><td class="num">'+exps[j].toFixed(2)+' / '+Z.toFixed(2)+' = <b>'+a.w[j].toFixed(2)+'</b></td></tr>'; }).join("");
+  h+=stepBox(5,'softmax across the whole row of "'+tq+'"','<p style="font-size:.86rem">Steps 3–4 are repeated for every token "'+tq+'" can see. The scores are then turned into weights that add up to 1: weight = e<sup>score</sup> / sum of e<sup>score</sup> over the row. These weights are row "'+tq+'" of the grid above.</p><div class="scroll"><table style="width:auto"><thead><tr><th>token j</th><th class="num">score</th><th class="num">e<sup>score</sup></th><th class="num">weight</th></tr></thead><tbody>'+srow+'</tbody></table></div>');
+  h+=stepBox(6,'<span class="mv">value</span> of "'+tk+'": v = W<sub>v</sub> · x<sub>'+tk+'</sub>',workTable(WV,xk,"v","mv","W<sub>v</sub>")+'<div class="mono">v = '+vecStr(v)+'</div><p class="muted" style="font-size:.84rem">The key decided <i>how much</i> attention "'+tk+'" gets ('+a.w[kj].toFixed(2)+'). The value decides <i>what</i> it contributes. W<sub>v</sub> passes on person and crop in full and action at half strength, and never the refers-back flag.</p>');
+  var contrib=TOK.slice(0,qi+1).map(function(t,j){ return '<tr'+(j===kj?' style="background:var(--lora-soft)"':'')+'><td>'+t+'</td><td class="num">'+a.w[j].toFixed(2)+'</td><td class="mono" style="font-size:.8rem">× '+vecStr(Vs[j])+'</td><td class="mono" style="font-size:.8rem">= '+vecStr(Vs[j].map(function(vv){ return a.w[j]*vv; }))+'</td></tr>'; }).join("");
+  h+=stepBox(7,'weighted sum of all values, then <span class="mo">W<sub>o</sub></span>, then add to x','<div class="scroll"><table style="width:auto"><thead><tr><th>token j</th><th class="num">weight</th><th>value v</th><th>weight × v</th></tr></thead><tbody>'+contrib+'</tbody></table></div><div class="mono">sum = '+vecStr(vsum)+'</div>'+workTable(WO,vsum,"out","mo","W<sub>o</sub>","sum")+'<div class="mono">new x<sub>'+tq+'</sub> = x + out = '+vecStr(xq)+' + '+vecStr(out)+' = <b>'+vecStr(resid)+'</b></div><p class="muted" style="font-size:.84rem">W<sub>o</sub> is the identity here, so each gathered number lands in the slot of the same name. '+(qi===5?'"it" now has e₂ (crop) ≈ '+n2(resid[1])+': the layer has written into "it" that it refers to the wheat.':qi===4||qi===1?'"'+tq+'" now carries e₁ (person) ≈ '+n2(resid[0])+': who did the action.':'With an all-zero query, "'+tq+'" just takes an even mix of what came before.')+'</p>');
+  $("att-steps").innerHTML=h; }
+$("c-att").addEventListener("click",function(e){ var g=e.target.closest(".cell"); if(!g) return; attSel.q=+g.dataset.i; attSel.k=+g.dataset.j; drawAtt(); });
+
+var MDESC={q:'<b>W<sub>q</sub>, query projection</b> (d<sub>model</sub> × d<sub>model</sub>). Turns each token into a search request: the features it wants to find in earlier tokens. In the toy, a token whose e₄ (refers back) is 1 gets a query that searches for e₂ (crop). LoRA adapts this matrix in most of the paper\'s experiments.',
+ k:'<b>W<sub>k</sub>, key projection</b> (d<sub>model</sub> × d<sub>model</sub>). Turns each token into an advertisement that queries are matched against; the score is query · key, slot by slot. In the toy, keys keep only e₁ (person) and e₂ (crop), so a pronoun\'s crop-query matches "wheat" and a verb\'s person-query matches "farmers". The paper found adapting W<sub>k</sub> alone gives the least benefit.',
+ v:'<b>W<sub>v</sub>, value projection</b> (d<sub>model</sub> × d<sub>model</sub>). Decides what a token hands over when it is attended to. Keys decide who is chosen; values decide what is copied. In the toy, values carry person and crop fully and action at half strength. Adapting W<sub>v</sub> together with W<sub>q</sub> worked best in the paper.',
+ o:'<b>W<sub>o</sub>, output projection</b> (d<sub>model</sub> × d<sub>model</sub>). Takes the gathered values (from all heads, concatenated) and maps them into the token\'s own vector, which is then updated by addition. In the toy it is the identity, so the gathered crop value lands in e₂ of "it".',
+ up:'<b>W<sub>up</sub>, MLP expansion</b> (4·d<sub>model</sub> × d<sub>model</sub>, so d = 4·d<sub>model</sub>, k = d<sub>model</sub>). Together with W<sub>down</sub> this holds two-thirds of each layer\'s parameters. The LoRA paper keeps the MLP frozen; later work often adapts it too.',
+ down:'<b>W<sub>down</sub>, MLP projection</b> (d<sub>model</sub> × 4·d<sub>model</sub>, so d = d<sub>model</sub>, k = 4·d<sub>model</sub>). Brings the expanded vector back to the stream width. Here d ≠ k, which is why the paper writes W₀ ∈ ℝ<sup>d×k</sup> in general.'};
+function setM(m){ document.querySelectorAll("#layer-diagram .mbtn").forEach(function(b){ b.setAttribute("aria-pressed",b.dataset.m===m?"true":"false"); }); $("m-desc").innerHTML=MDESC[m]; }
+$("layer-diagram").addEventListener("click",function(e){ var b=e.target.closest(".mbtn"); if(b) setM(b.dataset.m); });
+
+// ---------- models ----------
+var MODELS=[["RoBERTa base",768,12],["RoBERTa large",1024,24],["GPT-2 medium",1024,24],["GPT-2 large",1280,36],["DeBERTa XXL",1536,48],["GPT-3 175B",12288,96]];
+function fillModels(id){ $(id).innerHTML=MODELS.map(function(m,i){ return '<option value="'+i+'"'+(i===5?' selected':'')+'>'+m[0]+' (d<sub></sub>model '+m[1]+', '+m[2]+' layers)</option>'; }).join("").replace(/<sub><\/sub>/g,"_"); }
+function drawShapes(){ var m=MODELS[+$("model").value], d=m[1], L=m[2];
+  var rows=[["W_q","query","d_model × d_model",d,d,"mq"],["W_k","key","d_model × d_model",d,d,"mk"],["W_v","value","d_model × d_model",d,d,"mv"],["W_o","output","d_model × d_model",d,d,"mo"],["W_up","MLP up","4d_model × d_model",4*d,d,"mm"],["W_down","MLP down","d_model × 4d_model",d,4*d,"mm"]];
+  var h='<thead><tr><th>Matrix</th><th>Role</th><th>Shape</th><th class="num">d (out)</th><th class="num">k (in)</th><th class="num">Params per layer</th><th class="num">× '+L+' layers</th></tr></thead><tbody>';
+  rows.forEach(function(r){ h+='<tr><td><span class="mat '+r[5]+'">'+r[0].replace("_","<sub>")+'</sub></span></td><td>'+r[1]+'</td><td class="mono">'+r[2].replace(/d_model/g,"d<sub>model</sub>")+'</td><td class="num">'+r[3].toLocaleString()+'</td><td class="num">'+r[4].toLocaleString()+'</td><td class="num">'+fmtN(r[3]*r[4])+'</td><td class="num">'+fmtN(r[3]*r[4]*L)+'</td></tr>'; });
+  $("t-shapes").innerHTML=h+'</tbody>'; $("shape-stat").innerHTML='<span>Six matrices × '+L+' layers: <b>'+fmtN(12*d*d*L)+'</b> parameters</span><span>Attention share: <b>⅓</b>, MLP share: <b>⅔</b></span>'; }
+
+// ---------- 2.2 toy LoRA ----------
+function rng(seed){ return function(){ seed|=0; seed=seed+0x6D2B79F5|0; var t=Math.imul(seed^seed>>>15,1|seed); t=t+Math.imul(t^t>>>7,61|t)^t; return ((t^t>>>14)>>>0)/4294967296; }; }
+function gauss(R){ var u=Math.max(1e-12,R()), v=R(); return Math.sqrt(-2*Math.log(u))*Math.cos(2*Math.PI*v); }
+var N8=8, Rg=rng(7);
+function randVec(n){ var v=[]; for(var i=0;i<n;i++) v.push(gauss(Rg)); var s=Math.sqrt(dot(v,v)); return v.map(function(x){ return x/s; }); }
+function orth(v,us){ us.forEach(function(u){ var p=dot(v,u); v=v.map(function(x,i){ return x-p*u[i]; }); }); var s=Math.sqrt(dot(v,v)); return v.map(function(x){ return x/s; }); }
+var W0=[]; for(var i=0;i<N8;i++){ W0.push([]); for(var j=0;j<N8;j++) W0[i].push(0.6*gauss(Rg)); }
+var u1=randVec(N8), u2=orth(randVec(N8),[u1]), v1=randVec(N8), v2=orth(randVec(N8),[v1]);
+var DWs=[]; for(i=0;i<N8;i++){ DWs.push([]); for(j=0;j<N8;j++) DWs[i].push(2.4*u1[i]*v1[j]+1.3*u2[i]*v2[j]+0.03*gauss(Rg)); }
+function svd(M,r){ var R=M.map(function(row){ return row.slice(); }), n=M.length, out=[];
+  for(var t=0;t<r;t++){ var v=randVec(n), u, s=0;
+    for(var it=0;it<300;it++){ u=R.map(function(row){ return dot(row,v); }); var nu=Math.sqrt(dot(u,u))||1e-12; u=u.map(function(x){ return x/nu; }); var w=[]; for(var c=0;c<n;c++){ var a=0; for(var rr=0;rr<n;rr++) a+=R[rr][c]*u[rr]; w.push(a); } s=Math.sqrt(dot(w,w))||1e-12; v=w.map(function(x){ return x/s; }); }
+    out.push({u:u,s:s,v:v}); for(var a1=0;a1<n;a1++) for(var b1=0;b1<n;b1++) R[a1][b1]-=s*u[a1]*v[b1]; }
+  return out; }
+var SV=svd(DWs,N8);
+function fro(M){ var s=0; M.forEach(function(r){ r.forEach(function(v){ s+=v*v; }); }); return Math.sqrt(s); }
+function heat(x0,y0,M,cell,title,maxAbs,hl,below){ var s='<text x="'+x0+'" y="'+(below?(y0+M.length*cell+12):(y0-6))+'" font-size="11" fill="'+(hl?'var(--lora)':'var(--muted)')+'" font-weight="600">'+title+'</text>';
+  M.forEach(function(row,i){ row.forEach(function(v,j){ var a=Math.min(1,Math.abs(v)/maxAbs); s+='<rect x="'+(x0+j*cell)+'" y="'+(y0+i*cell)+'" width="'+(cell-1)+'" height="'+(cell-1)+'" fill="'+(v>=0?'var(--pos)':'var(--neg)')+'" fill-opacity="'+(0.06+0.94*a).toFixed(2)+'"/>'; }); });
+  s+='<rect x="'+(x0-1)+'" y="'+(y0-1)+'" width="'+(M[0].length*cell+1)+'" height="'+(M.length*cell+1)+'" fill="none" stroke="'+(hl?'var(--lora)':'var(--line)')+'" stroke-width="'+(hl?1.5:1)+'"/>'; return s; }
+var toy={stage:"trained"};
+function drawToy(){ var r=+$("r-toy").value; $("r-toy-out").textContent=r; var init=toy.stage==="init";
+  var B=[],A=[]; for(var i2=0;i2<N8;i2++){ B.push([]); }
+  for(var t=0;t<r;t++){ var sv=SV[t], sq=Math.sqrt(sv.s); for(i2=0;i2<N8;i2++) B[i2].push(init?0:sv.u[i2]*sq); A.push(sv.v.map(function(x){ return init?gauss(rng(100+t*8+N8))*0.5+x*0:x*sq; })); }
+  if(init){ var Ri=rng(42); A=[]; for(t=0;t<r;t++){ var row=[]; for(var j2=0;j2<N8;j2++) row.push(0.8*gauss(Ri)); A.push(row); } }
+  var BA=[]; for(i2=0;i2<N8;i2++){ BA.push([]); for(var j3=0;j3<N8;j3++){ var s2=0; for(t=0;t<r;t++) s2+=B[i2][t]*A[t][j3]; BA[i2].push(s2); } }
+  var W=W0.map(function(row,i){ return row.map(function(v,j){ return v+BA[i][j]; }); });
+  var mx=2.2, c=11, y=22, s='';
+  s+=heat(6,y,W0,c,"W₀ frozen (8×8)",mx,false);
+  s+='<text x="'+(6+8*c+12)+'" y="'+(y+4*c+4)+'" font-size="16" fill="var(--muted)">+</text>';
+  var xb=6+8*c+30; s+=heat(xb,y,B,c,"B ("+8+"×"+r+")",mx,true);
+  var xa=xb+r*c+14; s+='<text x="'+(xa-11)+'" y="'+(y+4*c+4)+'" font-size="13" fill="var(--muted)">×</text>'+heat(xa,y,A,c,"A ("+r+"×8)",mx,true,true);
+  var xba=Math.max(xa+8*c+26,300); s+='<text x="'+(xba-18)+'" y="'+(y+4*c+4)+'" font-size="16" fill="var(--muted)">=</text>'+heat(xba,y,BA,c,"ΔW = BA",mx,true);
+  var xw=xba+8*c+28; s+='<text x="'+(xw-18)+'" y="'+(y+4*c+4)+'" font-size="13" fill="var(--muted)">→</text>'+heat(xw,y,W,c,"merged W₀+BA",mx,false);
+  var xt=xw+8*c+16; if(xt+8*c<=680) s+=heat(xt,y,DWs,c,"needed ΔW*",mx,false);
+  $("c-toy").innerHTML=s;
+  var err=BA.map(function(row,i){ return row.map(function(v,j){ return DWs[i][j]-v; }); }), rel=fro(err)/fro(DWs);
+  var x=[]; var Rx=rng(5); for(i2=0;i2<N8;i2++) x.push(+(gauss(Rx)).toFixed(2));
+  var h1=mv(W0,x).map(function(v,i){ return v+mv(BA,x)[i]; }), h2=mv(W,x);
+  $("toy-stat").innerHTML='<span>Trainable numbers: <b>'+(r*16)+'</b> (B and A) vs <b>64</b> for a full ΔW</span><span>Share of the needed update missed (sum of squares): <b>'+(rel*rel*100).toFixed(1)+'%</b>'+(init?' (nothing learned yet: B = 0)':'')+'</span><span class="muted" style="font-size:.84rem">Check, for a random input x: W₀x + BAx = '+vecStr(h1.slice(0,3)).replace("]",", …]")+'; (W₀+BA)x = '+vecStr(h2.slice(0,3)).replace("]",", …]")+'. Same numbers, so merging changes nothing.</span>';
+  // singular values
+  var svg=$("c-sv"), L=34, T=10, W2=420, H2=180, Bm=24, mxs=SV[0].s*1.1, bw=(W2-L-10)/N8, o='';
+  [0,1,2].forEach(function(v){ if(v>mxs) return; var yy=T+(1-v/mxs)*(H2-T-Bm); o+='<line x1="'+L+'" x2="'+(W2-6)+'" y1="'+yy+'" y2="'+yy+'" stroke="var(--line)"/><text x="'+(L-5)+'" y="'+(yy+4)+'" font-size="10" text-anchor="end" fill="var(--muted)" font-family="var(--f-mono)">'+v+'</text>'; });
+  SV.forEach(function(sv,k){ var hh=sv.s/mxs*(H2-T-Bm), xx=L+k*bw+bw*0.15; o+='<rect x="'+xx.toFixed(1)+'" y="'+(H2-Bm-hh).toFixed(1)+'" width="'+(bw*0.7).toFixed(1)+'" height="'+Math.max(1,hh).toFixed(1)+'" rx="2" fill="'+(k<r&&!init?'var(--lora)':'var(--line)')+'"/><text x="'+(xx+bw*0.35).toFixed(1)+'" y="'+(H2-8)+'" font-size="10" text-anchor="middle" fill="var(--muted)">'+(k+1)+'</text>'; });
+  svg.innerHTML=o; }
+
+// ---------- 2.3 counter ----------
+var RANKS=[1,2,4,8,16,32,64,128];
+function drawCount(){ var m=MODELS[+$("model2").value], d=m[1], L=m[2], r=RANKS[+$("r-real").value]; $("r-real-out").textContent=r;
+  var mats=[]; if($("w-q").checked) mats.push([d,d]); if($("w-k").checked) mats.push([d,d]); if($("w-v").checked) mats.push([d,d]); if($("w-o").checked) mats.push([d,d]); if($("w-mlp").checked){ mats.push([4*d,d]); mats.push([d,4*d]); }
+  var full=12*d*d*L, lora=0, fullSel=0; mats.forEach(function(mk){ lora+=r*(mk[0]+mk[1])*L; fullSel+=mk[0]*mk[1]*L; });
+  var svg=$("c-count"), x0=170, x1=665, lo=3, hi=Math.ceil(Math.log10(full)+0.3); function X(v){ return x0+(Math.log10(Math.max(v,1))-lo)/(hi-lo)*(x1-x0); }
+  var s=''; for(var e=lo;e<=hi;e++){ s+='<line x1="'+X(Math.pow(10,e))+'" x2="'+X(Math.pow(10,e))+'" y1="8" y2="92" stroke="var(--line)"/><text x="'+X(Math.pow(10,e))+'" y="108" font-size="10" text-anchor="middle" fill="var(--muted)" font-family="var(--f-mono)">10'+String(e).split("").map(function(ch){ return "⁰¹²³⁴⁵⁶⁷⁸⁹"[+ch]; }).join("")+'</text>'; }
+  [["full fine-tuning",full,"var(--frozen)"],["LoRA (A and B)",lora,"var(--lora)"]].forEach(function(b,i){ var y=16+i*40; s+='<text x="'+(x0-8)+'" y="'+(y+15)+'" font-size="11.5" text-anchor="end" fill="var(--ink)">'+b[0]+'</text>'; if(b[1]>0){ var xe=X(b[1]), inside=xe>x1-70; s+='<rect x="'+x0+'" y="'+y+'" width="'+Math.max(2,xe-x0).toFixed(1)+'" height="22" rx="3" fill="'+b[2]+'"/><text x="'+(inside?xe-8:xe+6).toFixed(1)+'" y="'+(y+15)+'" font-size="11" text-anchor="'+(inside?'end':'start')+'" fill="'+(inside?'var(--surface)':'var(--ink)')+'" font-family="var(--f-mono)">'+fmtN(b[1])+'</text>'; } });
+  svg.innerHTML=s;
+  $("count-stat").innerHTML=lora?'<span>Trainable: <b>'+fmtN(lora)+'</b> ('+(lora/full*100).toPrecision(2)+'% of '+fmtN(full)+')</span><span>Reduction: <b>'+Math.round(full/lora).toLocaleString()+'×</b></span><span>Checkpoint per task: <b>'+fmtB(lora*2)+'</b> vs <b>'+fmtB(full*2)+'</b></span><span>Per adapted matrix: <b>'+fmtN(r*2*d)+'</b> instead of <b>'+fmtN(d*d)+'</b></span>':'<span>Select at least one matrix.</span>'; }
+
+// ---------- 2.4 latency ----------
+function drawLat(){ var data=[["batch 32, length 512",1449.4,1482.0,1492.2],["batch 16, length 256",338.0,354.8,366.3],["batch 1, length 128",19.8,23.9,25.8]], svg=$("c-lat"), x0=150, x1=600, s='';
+  function X(v){ return x0+v/1.35*(x1-x0); }
+  [0,0.25,0.5,0.75,1,1.25].forEach(function(v){ s+='<line x1="'+X(v)+'" x2="'+X(v)+'" y1="6" y2="186" stroke="var(--line)"/><text x="'+X(v)+'" y="202" font-size="10" text-anchor="middle" fill="var(--muted)" font-family="var(--f-mono)">'+(+v.toFixed(2))+'×</text>'; });
+  data.forEach(function(d,i){ var y=10+i*60; s+='<text x="'+(x0-8)+'" y="'+(y+26)+'" font-size="11" text-anchor="end" fill="var(--ink)">'+d[0]+'</text>';
+    [[d[1],"var(--lora)",d[1]+" ms"],[d[2],"var(--warn)","+"+((d[2]/d[1]-1)*100).toFixed(1)+"%"],[d[3],"var(--o)","+"+((d[3]/d[1]-1)*100).toFixed(1)+"%"]].forEach(function(b,k){ var yy=y+k*16, w=X(b[0]/d[1])-x0; s+='<rect x="'+x0+'" y="'+yy+'" width="'+w.toFixed(1)+'" height="13" rx="2" fill="'+b[1]+'"/><text x="'+(x0+w+5).toFixed(1)+'" y="'+(yy+10.5)+'" font-size="10.5" fill="var(--ink)" font-family="var(--f-mono)">'+b[2]+'</text>'; }); });
+  svg.innerHTML=s; }
+
+// ---------- 3.1 benchmarks ----------
+var BENCH=[
+ {name:"GLUE average · RoBERTa base",metric:"GLUE avg",rows:[["Fine-tune*",125,86.4],["BitFit*",0.1,85.2],["AdapterDrop*",0.3,84.4],["AdapterDrop*",0.9,85.4],["LoRA",0.3,87.2]],note:"Fine-tuning, BitFit and AdapterDrop numbers are taken from earlier papers (asterisk), so the setups are not identical."},
+ {name:"GLUE average · RoBERTa large (adapter-matched setup)",metric:"GLUE avg",rows:[["Fine-tune*",355,88.9],["AdapterP",3.0,88.4],["AdapterP",0.8,87.9],["AdapterH",6.0,87.8],["AdapterH",0.8,86.4],["LoRA",0.8,88.6]],note:"Rows other than fine-tuning use the paper's restricted setup, matching Houlsby et al., so adapters and LoRA are compared fairly. In the unrestricted setup LoRA scored 89.0."},
+ {name:"GLUE average · DeBERTa XXL (1.5 B)",metric:"GLUE avg",rows:[["Fine-tune*",1500,91.1],["LoRA",4.7,91.3]],note:"LoRA trains 0.3% of the parameters and matches full fine-tuning."},
+ {name:"E2E NLG (BLEU) · GPT-2 medium",metric:"BLEU",rows:[["Fine-tune*",354.92,68.2],["AdapterL*",0.37,66.3],["AdapterL*",11.09,68.9],["AdapterH",11.09,67.3],["FT top-2 layers*",25.19,68.1],["PreLayer*",0.35,69.7],["LoRA",0.35,70.4]],note:"Generation task: produce restaurant descriptions from data records. Higher BLEU is better."},
+ {name:"E2E NLG (BLEU) · GPT-2 large",metric:"BLEU",rows:[["Fine-tune*",774.03,68.5],["AdapterL",0.88,69.1],["AdapterL",23.0,68.9],["PreLayer*",0.77,70.3],["LoRA",0.77,70.4]],note:"LoRA and prefix-layer tuning are close here; both beat full fine-tuning."},
+ {name:"WikiSQL accuracy · GPT-3 175B",metric:"accuracy %",rows:[["Fine-tune",175255.8,73.8],["BitFit",14.2,71.3],["PreEmbed",3.2,63.1],["PreLayer",20.2,70.1],["AdapterH",7.1,71.9],["AdapterH",40.1,73.2],["LoRA",4.7,73.4],["LoRA",37.7,74.0]],note:"Natural language to SQL. Run-to-run spread is about ±0.5, so LoRA and full fine-tuning are tied."},
+ {name:"MultiNLI-matched accuracy · GPT-3 175B",metric:"accuracy %",rows:[["Fine-tune",175255.8,89.5],["BitFit",14.2,91.0],["PreEmbed",3.2,88.6],["PreLayer",20.2,89.5],["AdapterH",7.1,89.8],["AdapterH",40.1,91.5],["LoRA",4.7,91.7],["LoRA",37.7,91.6]],note:"Natural-language inference. Spread is about ±0.1, so LoRA's gain over full fine-tuning is real here."},
+ {name:"SAMSum ROUGE-1 · GPT-3 175B",metric:"ROUGE-1",rows:[["Fine-tune",175255.8,52.0],["BitFit",14.2,51.3],["PreEmbed",3.2,48.3],["PreLayer",20.2,50.8],["AdapterH",7.1,53.0],["AdapterH",40.1,53.2],["LoRA",4.7,53.8],["LoRA",37.7,53.4]],note:"Dialogue summarisation. Spread is about ±0.2."}];
+function mcol(n){ return /LoRA/.test(n)?"var(--lora)":/Fine-tune|FT/.test(n)?"var(--frozen)":/Adapter/.test(n)?"var(--warn)":/Pre/.test(n)?"var(--k)":"var(--o)"; }
+function drawBench(){ var b=BENCH[+$("bench").value], svg=$("c-bench"), x0=56, x1=600, y0=16, y1=238;
+  var xs=b.rows.map(function(r){ return Math.log10(r[1]*1e6); }), ys=b.rows.map(function(r){ return r[2]; });
+  var lx=Math.floor(Math.min.apply(null,xs)), hx=Math.ceil(Math.max.apply(null,xs)), ly=Math.min.apply(null,ys), hy=Math.max.apply(null,ys), pad=Math.max(0.5,(hy-ly)*0.15); ly-=pad; hy+=pad;
+  function X(v){ return x0+(v-lx)/(hx-lx||1)*(x1-x0); } function Y(v){ return y0+(hy-v)/(hy-ly)*(y1-y0); }
+  var s='', st=(hy-ly)>8?2:(hy-ly)>3?1:0.5; for(var v=Math.ceil(ly/st)*st;v<=hy;v+=st){ s+='<line x1="'+x0+'" x2="'+x1+'" y1="'+Y(v).toFixed(1)+'" y2="'+Y(v).toFixed(1)+'" stroke="var(--line)"/><text x="'+(x0-6)+'" y="'+(Y(v)+4).toFixed(1)+'" font-size="10" text-anchor="end" fill="var(--muted)" font-family="var(--f-mono)">'+(+v.toFixed(1))+'</text>'; }
+  for(var e=lx;e<=hx;e++){ s+='<line x1="'+X(e)+'" x2="'+X(e)+'" y1="'+y0+'" y2="'+y1+'" stroke="var(--line)" stroke-dasharray="2 3"/><text x="'+X(e)+'" y="'+(y1+15)+'" font-size="10" text-anchor="middle" fill="var(--muted)" font-family="var(--f-mono)">'+fmtN(Math.pow(10,e))+'</text>'; }
+  s+='<text x="'+((x0+x1)/2)+'" y="'+(y1+32)+'" font-size="10.5" text-anchor="middle" fill="var(--muted)">trainable parameters (log scale)</text><text x="12" y="'+((y0+y1)/2)+'" font-size="10.5" text-anchor="middle" fill="var(--muted)" transform="rotate(-90 12 '+((y0+y1)/2)+')">'+b.metric+'</text>';
+  var placed=[], order=b.rows.map(function(r,i){ return i; }).sort(function(i,j){ return (/LoRA/.test(b.rows[j][0])?1:0)-(/LoRA/.test(b.rows[i][0])?1:0); }), dots='', labs='';
+  order.forEach(function(i){ var r=b.rows[i], cx=X(xs[i]), cy=Y(r[2]), lora=/LoRA/.test(r[0]), lw=r[0].length*6.2+4, pick=null;
+    var cands=[[1,0],[-1,0],[1,-12],[1,12],[-1,-12],[-1,12],[1,-24],[1,24]];
+    for(var g=0;g<cands.length;g++){ var side=cands[g][0], lx=cx+side*10, ly=cy+4+cands[g][1], bx0=side<0?lx-lw:lx; if(bx0<x0-40||bx0+lw>680) continue; var hit=placed.some(function(p){ return bx0<p[1]&&bx0+lw>p[0]&&Math.abs(ly-p[2])<12; }); if(!hit){ pick=[lx,ly,side,bx0]; break; } }
+    if(!pick){ pick=[cx+10,cy+4,1,cx+10]; } placed.push([pick[3],pick[3]+lw,pick[1]]);
+    dots+='<circle cx="'+cx.toFixed(1)+'" cy="'+cy.toFixed(1)+'" r="'+(lora?6.5:5)+'" fill="'+mcol(r[0])+'"'+(lora?' stroke="var(--ink)" stroke-width="1"':'')+'/>';
+    if(Math.abs(pick[1]-cy-4)>1) labs+='<line x1="'+cx.toFixed(1)+'" y1="'+cy.toFixed(1)+'" x2="'+(pick[0]-pick[2]*2).toFixed(1)+'" y2="'+(pick[1]-4).toFixed(1)+'" stroke="var(--muted)" stroke-width="0.8"/>';
+    labs+='<text x="'+pick[0].toFixed(1)+'" y="'+pick[1].toFixed(1)+'" font-size="10.5" fill="var(--ink)" text-anchor="'+(pick[2]<0?'end':'start')+'">'+esc(r[0])+'</text>'; });
+  s+=labs+dots;
+  svg.innerHTML=s;
+  var best=Math.max.apply(null,ys); $("t-bench").innerHTML='<thead><tr><th>Method</th><th class="num">Trainable params</th><th class="num">'+b.metric+'</th></tr></thead><tbody>'+b.rows.map(function(r){ return '<tr'+(/LoRA/.test(r[0])?' style="background:var(--lora-soft)"':'')+'><td>'+esc(r[0])+'</td><td class="num">'+(r[1]>=1000?(r[1]/1000).toLocaleString(undefined,{maximumFractionDigits:1})+" B":r[1]+" M")+'</td><td class="num">'+(r[2]===best?'<b>'+r[2].toFixed(1)+'</b>':r[2].toFixed(1))+'</td></tr>'; }).join("")+'</tbody>';
+  $("bench-note").textContent=b.note+" Asterisk: number published in an earlier paper."; }
+
+// ---------- 4.1 / 4.2 ----------
+var T5={labels:["Wq","Wk","Wv","Wo","Wq, Wk","Wq, Wv","all four"],ranks:[8,8,8,8,4,4,2],data:[[70.4,70.0,73.0,73.2,71.4,73.7,73.7],[91.0,90.8,91.0,91.3,91.3,91.3,91.7]],sd:[0.5,0.1]};
+function drawT5(t){ var svg=$("c-t5"), d=T5.data[t], x0=40, x1=670, y0=22, y1=180, lo=Math.floor(Math.min.apply(null,d)-1), hi=Math.ceil(Math.max.apply(null,d)+0.5), bw=(x1-x0)/d.length, s='';
+  function Y(v){ return y0+(hi-v)/(hi-lo)*(y1-y0); }
+  for(var v=lo;v<=hi;v+=1){ s+='<line x1="'+x0+'" x2="'+x1+'" y1="'+Y(v)+'" y2="'+Y(v)+'" stroke="var(--line)"/><text x="'+(x0-6)+'" y="'+(Y(v)+4)+'" font-size="10" text-anchor="end" fill="var(--muted)" font-family="var(--f-mono)">'+v+'</text>'; }
+  var best=Math.max.apply(null,d);
+  d.forEach(function(val,i){ var x=x0+i*bw+bw*0.18, w=bw*0.64, col=val>=best-T5.sd[t]?'var(--lora)':'var(--frozen)'; s+='<rect x="'+x.toFixed(1)+'" y="'+Y(val).toFixed(1)+'" width="'+w.toFixed(1)+'" height="'+(y1-Y(val)).toFixed(1)+'" rx="3" fill="'+col+'" fill-opacity="'+(val>=best-T5.sd[t]?1:0.55)+'"/><line x1="'+(x+w/2)+'" x2="'+(x+w/2)+'" y1="'+Y(val-T5.sd[t])+'" y2="'+Y(val+T5.sd[t])+'" stroke="var(--ink)" stroke-width="1.2"/><text x="'+(x+w/2)+'" y="'+(Y(val+T5.sd[t])-5)+'" font-size="10.5" text-anchor="middle" fill="var(--ink)" font-family="var(--f-mono)">'+val+'</text><text x="'+(x+w/2)+'" y="'+(y1+15)+'" font-size="10.5" text-anchor="middle" fill="var(--ink)">'+T5.labels[i]+'</text><text x="'+(x+w/2)+'" y="'+(y1+29)+'" font-size="10" text-anchor="middle" fill="var(--muted)" font-family="var(--f-mono)">r = '+T5.ranks[i]+'</text>'; });
+  s+='<text x="'+x1+'" y="'+(y0-10)+'" font-size="10" text-anchor="end" fill="var(--muted)">violet: within run-to-run noise (±'+T5.sd[t]+') of the best · whiskers ±'+T5.sd[t]+' · axis starts at '+lo+', not 0</text>';
+  svg.innerHTML=s; }
+var T6={r:[1,2,4,8,64],sets:[["Wq",[[68.8,69.6,70.5,70.4,70.0],[90.7,90.9,91.1,90.7,90.7]],"var(--q)"],["Wq, Wv",[[73.4,73.3,73.7,73.8,73.5],[91.3,91.4,91.3,91.6,91.4]],"var(--lora)"],["all four",[[74.1,73.7,74.0,74.0,73.9],[91.2,91.7,91.7,91.5,91.4]],"var(--o)"]],sd:[0.5,0.1]};
+function drawT6(t){ var svg=$("c-t6"), x0=46, x1=600, y0=12, y1=200, all=[]; T6.sets.forEach(function(se){ all=all.concat(se[1][t]); });
+  var lo=Math.floor(Math.min.apply(null,all)-0.5), hi=Math.ceil(Math.max.apply(null,all)+0.5); function X(r){ return x0+Math.log2(r)/6*(x1-x0); } function Y(v){ return y0+(hi-v)/(hi-lo)*(y1-y0); }
+  var s='', best=Math.max.apply(null,all); s+='<rect x="'+x0+'" y="'+Y(best).toFixed(1)+'" width="'+(x1-x0)+'" height="'+(Y(best-2*T6.sd[t])-Y(best)).toFixed(1)+'" fill="var(--lora-soft)"/>';
+  for(var v=lo;v<=hi;v+=(hi-lo>4?1:0.5)){ s+='<line x1="'+x0+'" x2="'+x1+'" y1="'+Y(v)+'" y2="'+Y(v)+'" stroke="var(--line)"/><text x="'+(x0-6)+'" y="'+(Y(v)+4)+'" font-size="10" text-anchor="end" fill="var(--muted)" font-family="var(--f-mono)">'+v+'</text>'; }
+  T6.r.forEach(function(r){ s+='<text x="'+X(r)+'" y="'+(y1+16)+'" font-size="10.5" text-anchor="middle" fill="var(--muted)" font-family="var(--f-mono)">r='+r+'</text>'; });
+  T6.sets.forEach(function(se){ var d=se[1][t], p=''; d.forEach(function(val,i){ p+=(i?'L':'M')+X(T6.r[i]).toFixed(1)+' '+Y(val).toFixed(1); }); s+='<path d="'+p+'" fill="none" stroke="'+se[2]+'" stroke-width="2.2"/>'; d.forEach(function(val,i){ s+='<circle cx="'+X(T6.r[i]).toFixed(1)+'" cy="'+Y(val).toFixed(1)+'" r="4" fill="'+se[2]+'"/>'; }); s+='<text x="'+(x1+8)+'" y="'+(Y(d[4])+4).toFixed(1)+'" font-size="10.5" fill="'+se[2]+'">'+se[0]+'</text>'; });
+  svg.innerHTML=s; }
+
+// ---------- wiring ----------
+buildEmb(); buildMats(); setM("q"); fillModels("model"); fillModels("model2");
+$("qtok").onchange=function(){ attSel.q=+$("qtok").value; attSel.k=Math.min(attSel.k,attSel.q); drawAtt(); }; $("ktok").onchange=function(){ attSel.k=+$("ktok").value; drawAtt(); }; $("model").onchange=drawShapes;
+$("r-toy").addEventListener("input",drawToy); seg("toy-stage",function(k){ toy.stage=k; drawToy(); });
+["model2","w-q","w-k","w-v","w-o","w-mlp"].forEach(function(id){ $(id).addEventListener("change",drawCount); }); $("r-real").addEventListener("input",drawCount);
+$("bench").innerHTML=BENCH.map(function(b,i){ return '<option value="'+i+'"'+(i===6?' selected':'')+'>'+b.name+'</option>'; }).join(""); $("bench").onchange=drawBench;
+var t5=0,t6=0; seg("t5-task",function(k){ t5=+k; drawT5(t5); }); seg("t6-task",function(k){ t6=+k; drawT6(t6); });
+function drawAll(){ drawAtt(); drawShapes(); drawToy(); drawCount(); drawLat(); drawBench(); drawT5(t5); drawT6(t6); }
+drawAll();
+// ---------- Appendix: training ----------
+(function(){
+var CAND=[["mandi",0.40],["market",0.30],["price",0.10],["field",0.08],["morning",0.05],["(all other words)",0.07]];
+function drawNT(){ var p=+$("p-true").value; $("p-true-out").textContent=p.toFixed(2);
+  var rest=1-p, base=CAND.slice(1).reduce(function(s,c){ return s+c[1]; },0);
+  $("nt-table").innerHTML='<thead><tr><th>next word</th><th class="num">probability</th><th class="num">loss if this is the true word</th></tr></thead><tbody>'+CAND.map(function(c,i){ var pr=i===0?p:c[1]*rest/base; return '<tr'+(i===0?' style="background:var(--lora-soft)"':'')+'><td>'+c[0]+(i===0?' <span class="muted">(true)</span>':'')+'</td><td class="num">'+pr.toFixed(2)+'</td><td class="num">−ln '+pr.toFixed(2)+' = '+(-Math.log(pr)).toFixed(2)+'</td></tr>'; }).join("")+'</tbody>';
+  var svg=$("c-nll"), x0=40, x1=410, y0=10, y1=170; function X(v){ return x0+v*(x1-x0); } function Y(v){ return y0+(1-v/4.7)*(y1-y0); }
+  var s=''; [0,1,2,3,4].forEach(function(v){ s+='<line x1="'+x0+'" x2="'+x1+'" y1="'+Y(v)+'" y2="'+Y(v)+'" stroke="var(--line)"/><text x="'+(x0-6)+'" y="'+(Y(v)+4)+'" font-size="10" text-anchor="end" fill="var(--muted)" font-family="var(--f-mono)">'+v+'</text>'; });
+  [0,0.25,0.5,0.75,1].forEach(function(v){ s+='<text x="'+X(v)+'" y="'+(y1+14)+'" font-size="10" text-anchor="middle" fill="var(--muted)" font-family="var(--f-mono)">'+v+'</text>'; });
+  s+='<text x="'+((x0+x1)/2)+'" y="'+(y1+28)+'" font-size="10.5" text-anchor="middle" fill="var(--muted)">probability given to the true word</text>';
+  var d=''; for(var k=1;k<=100;k++){ var v=k/100; d+=(k>1?'L':'M')+X(v).toFixed(1)+' '+Y(-Math.log(v)).toFixed(1); } s+='<path d="'+d+'" fill="none" stroke="var(--lora)" stroke-width="2"/>';
+  s+='<circle cx="'+X(p)+'" cy="'+Y(-Math.log(p))+'" r="5" fill="var(--o)"/><text x="'+(X(p)+8)+'" y="'+(Y(-Math.log(p))-6)+'" font-size="11" fill="var(--ink)" font-family="var(--f-mono)">loss '+(-Math.log(p)).toFixed(2)+'</text>';
+  svg.innerHTML=s; }
+
+function drawCR(){ var x=+$("cr-x").value, y=3*x+1, f=y*y, d=6*y, h=0.001, num=((3*(x+h)+1)*(3*(x+h)+1)-f)/h; $("cr-x-out").textContent=x.toFixed(1);
+  $("cr-stat").innerHTML='<span>y = 3·'+x.toFixed(1)+' + 1 = <b>'+y.toFixed(2)+'</b>, f = y² = <b>'+f.toFixed(2)+'</b></span><span>chain rule: df/dx = 2y · 3 = 2·'+y.toFixed(2)+'·3 = <b>'+d.toFixed(2)+'</b></span><span>check by nudging x by 0.001: (f(x+0.001) − f(x)) / 0.001 = <b>'+num.toFixed(2)+'</b></span><span class="muted" style="font-size:.84rem">'+(d>0?'Positive: increasing x raises f, so to lower f, move x down.':d<0?'Negative: increasing x lowers f, so to lower f, move x up.':'Zero: f is at its minimum here.')+' Gradient descent always steps against the derivative.</span>'; }
+function drawChain(){ var links=[["W<sub>q</sub>[2][4]",""],["q<sub>it</sub>","∂q₂/∂W<sub>q</sub>[2][4] = x<sub>it,4</sub>"],["score s<sub>it,wheat</sub>","∂s/∂q₂ = k<sub>wheat,2</sub>/2"],["weight a<sub>it,wheat</sub>","∂a/∂s = a(1−a)"],["output of \"it\"","∂out/∂a = v<sub>wheat</sub>"],["later layers","…"],["p(\"mandi\")","…"],["loss","∂loss/∂p = −1/p"]];
+  $("chain").innerHTML=links.map(function(l,i){ return (i?'<div style="display:flex;flex-direction:column;align-items:center;color:var(--muted);font-size:.72rem;min-width:70px;text-align:center"><span>'+l[1]+'</span><span style="font-size:1rem;line-height:1">→</span></div>':'')+'<div style="border:1px solid var(--line);border-radius:6px;padding:5px 8px;background:var(--bg);white-space:nowrap">'+l[0]+'</div>'; }).join(""); }
+
+function drawGradMats(){ var kw=Ks[2], xi=X[5], qi=Qs[5], xw=X[2], Gq=[],Gk=[]; for(var r=0;r<4;r++){ Gq.push([]); Gk.push([]); for(var c=0;c<4;c++){ Gq[r].push(n2(kw[r]*xi[c]/2)); Gk[r].push(n2(qi[r]*xw[c]/2)); } }
+  $("grad-mats").innerHTML='<div style="display:flex;flex-direction:column;gap:6px;min-width:0"><b class="mat mq">∂s/∂W<sub>q</sub></b><span class="muted" style="font-size:.82rem">k<sub>wheat</sub> = '+vecStr(kw)+', x<sub>it</sub> = '+vecStr(xi)+'</span><div class="scroll">'+matHTML(Gq,"mq")+'</div></div><div style="display:flex;flex-direction:column;gap:6px;min-width:0"><b class="mat mk">∂s/∂W<sub>k</sub></b><span class="muted" style="font-size:.82rem">q<sub>it</sub> = '+vecStr(qi)+', x<sub>wheat</sub> = '+vecStr(xw)+'</span><div class="scroll">'+matHTML(Gk,"mk")+'</div></div>'; }
+
+// --- toy training engine ---
+var PAIRS=[[5,2],[4,0]];
+function zeros(r,c){ var m=[]; for(var i=0;i<r;i++) m.push(new Array(c).fill(0)); return m; }
+function randM(r,c,R,sc){ var m=zeros(r,c); for(var i=0;i<r;i++) for(var j=0;j<c;j++) m[i][j]=sc*gauss(R); return m; }
+function copyM(M){ return M.map(function(r){ return r.slice(); }); }
+function matmul(A,B){ var r=A.length,k=B.length,c=B[0].length,o=zeros(r,c); for(var i=0;i<r;i++) for(var t=0;t<k;t++){ if(!A[i][t]) continue; for(var j=0;j<c;j++) o[i][j]+=A[i][t]*B[t][j]; } return o; }
+function T(M){ return M[0].map(function(_,j){ return M.map(function(r){ return r[j]; }); }); }
+function addM(A,B,s){ return A.map(function(r,i){ return r.map(function(v,j){ return v+(s==null?1:s)*B[i][j]; }); }); }
+function headWq(h){ return h.B?addM(h.Wq0,matmul(h.B,h.A)):h.Wq; }
+function attRow(Wq,Wk,i){ var q=mv(Wq,X[i]), sc=[]; for(var j=0;j<=i;j++) sc.push(dot(q,mv(Wk,X[j]))/2); var m=Math.max.apply(null,sc), e=sc.map(function(v){ return Math.exp(v-m); }), z=e.reduce(function(a,b){ return a+b; },0); return {q:q,a:e.map(function(v){ return v/z; })}; }
+function lossAndGrads(heads){ var H=heads.length, L=0, grads=heads.map(function(){ return {Wq:zeros(4,4),Wk:zeros(4,4)}; });
+  PAIRS.forEach(function(pr){ var i=pr[0], t=pr[1], rows=heads.map(function(h){ var Wq=headWq(h); return {Wq:Wq,Wk:h.Wk,r:attRow(Wq,h.Wk,i)}; });
+    var aavg=rows[0].r.a.map(function(_,j){ return rows.reduce(function(s,rw){ return s+rw.r.a[j]; },0)/H; });
+    L+=-Math.log(aavg[t]);
+    rows.forEach(function(rw,h){ var ga=rw.r.a.map(function(_,j){ return j===t?-1/(H*aavg[t]):0; }), dotag=rw.r.a.reduce(function(s,a,j){ return s+a*ga[j]; },0);
+      var gs=rw.r.a.map(function(a,j){ return a*(ga[j]-dotag); }), g=grads[h];
+      gs.forEach(function(gsj,j){ var kj=mv(rw.Wk,X[j]); for(var r=0;r<4;r++) for(var c=0;c<4;c++){ g.Wq[r][c]+=gsj/2*kj[r]*X[i][c]; g.Wk[r][c]+=gsj/2*rw.r.q[r]*X[j][c]; } }); }); });
+  return {L:L/PAIRS.length, g:grads.map(function(g){ return {Wq:g.Wq.map(function(r){ return r.map(function(v){ return v/PAIRS.length; }); }),Wk:g.Wk.map(function(r){ return r.map(function(v){ return v/PAIRS.length; }); })}; })}; }
+function step(heads,lr){ var res=lossAndGrads(heads); heads.forEach(function(h,k){ var g=res.g[k];
+  if(h.B){ var gB=matmul(g.Wq,T(h.A)), gA=matmul(T(h.B),g.Wq); h.B=addM(h.B,gB,-lr); h.A=addM(h.A,gA,-lr); }
+  else { h.Wq=addM(h.Wq,g.Wq,-lr); h.Wk=addM(h.Wk,g.Wk,-lr); } }); return res.L; }
+
+var TR={};
+function trReset(){ var R=rng(11), mode=$("tr-mode").value, Wq=randM(4,4,R,0.5), Wk=randM(4,4,R,0.5);
+  if(mode==="full") TR={heads:[{Wq:Wq,Wk:Wk}],hist:[],steps:0,mode:mode};
+  else { var r=mode==="lora1"?1:2, Ra=rng(23); TR={heads:[{Wq0:Wq,Wk:Wk,B:zeros(4,r),A:randM(r,4,Ra,0.7)}],hist:[],steps:0,mode:mode}; }
+  TR.hist.push(lossAndGrads(TR.heads).L); drawTR(); }
+function trRun(n){ var lr=+$("tr-lr").value; for(var k=0;k<n;k++){ step(TR.heads,lr); TR.steps++; TR.hist.push(lossAndGrads(TR.heads).L); } drawTR(); }
+function smallMat(title,M,cls,note,cols){ cols=cols||FEAT; return '<div style="display:flex;flex-direction:column;gap:5px;min-width:0"><b class="mat '+cls+'">'+title+'</b><div class="scroll"><table style="width:auto;font-family:var(--f-mono);font-size:.78rem"><thead><tr><th></th>'+cols.slice(0,M[0].length).map(function(f){ return '<th class="num" style="padding:2px 6px;text-transform:none">'+f+'</th>'; }).join("")+'</tr></thead><tbody>'+M.map(function(r,i){ return '<tr><th style="padding:2px 6px;text-transform:none" class="'+cls+'">'+(i+1)+'</th>'+r.map(function(v){ var a=Math.min(1,Math.abs(v)/3); return '<td class="num" style="padding:2px 6px;background:color-mix(in srgb, '+(v>=0?'var(--pos)':'var(--neg)')+' '+Math.round(a*45)+'%, transparent)">'+v.toFixed(2)+'</td>'; }).join("")+'</tr>'; }).join("")+'</tbody></table></div>'+(note?'<span class="muted" style="font-size:.8rem">'+note+'</span>':'')+'</div>'; }
+function drawTR(){ $("tr-lr-out").textContent=(+$("tr-lr").value).toFixed(2); var h=TR.heads[0], Wq=headWq(h), Wk=h.Wk;
+  var rIt=attRow(Wq,Wk,5).a, rSold=attRow(Wq,Wk,4).a, L=TR.hist[TR.hist.length-1];
+  $("tr-stat").innerHTML='<span>steps: <b>'+TR.steps+'</b></span><span>loss: <b>'+L.toFixed(3)+'</b></span><span>a(it → wheat): <b>'+rIt[2].toFixed(2)+'</b></span><span>a(sold → farmers): <b>'+rSold[0].toFixed(2)+'</b></span><span>trainable numbers: <b>'+(h.B?(h.B.length*h.B[0].length+h.A.length*h.A[0].length):32)+'</b></span>';
+  // loss curve
+  var svg=$("c-tr-loss"), x0=36, x1=410, y0=10, y1=170, n=Math.max(10,TR.hist.length-1), mx=Math.max(2,Math.ceil(TR.hist[0])); function X_(v){ return x0+v/n*(x1-x0); } function Y_(v){ return y0+(1-v/mx)*(y1-y0); }
+  var s=''; for(var v=0;v<=mx;v+=mx>4?1:0.5){ s+='<line x1="'+x0+'" x2="'+x1+'" y1="'+Y_(v)+'" y2="'+Y_(v)+'" stroke="var(--line)"/><text x="'+(x0-5)+'" y="'+(Y_(v)+4)+'" font-size="10" text-anchor="end" fill="var(--muted)" font-family="var(--f-mono)">'+v+'</text>'; }
+  [0,n].forEach(function(v){ s+='<text x="'+X_(v)+'" y="'+(y1+14)+'" font-size="10" text-anchor="middle" fill="var(--muted)" font-family="var(--f-mono)">'+v+'</text>'; }); s+='<text x="'+((x0+x1)/2)+'" y="'+(y1+26)+'" font-size="10.5" text-anchor="middle" fill="var(--muted)">step</text>';
+  var d=''; TR.hist.forEach(function(l,k){ d+=(k?'L':'M')+X_(k).toFixed(1)+' '+Y_(Math.min(mx,l)).toFixed(1); }); s+='<path d="'+d+'" fill="none" stroke="var(--lora)" stroke-width="2"/>'+(TR.hist.length===1?'<circle cx="'+X_(0)+'" cy="'+Y_(TR.hist[0])+'" r="4" fill="var(--lora)"/>':'');
+  svg.innerHTML=s;
+  // attention rows
+  var sv=$("c-tr-att"), o='', bw=52, rows=[["it",rIt,2,5],["sold",rSold,0,4]];
+  rows.forEach(function(rw,ri){ var y=18+ri*92; o+='<text x="4" y="'+(y+30)+'" font-size="11" fill="var(--ink)" font-weight="600">'+rw[0]+'</text>';
+    rw[1].forEach(function(a,j){ var x=52+j*(bw+6), hh=a*56; o+='<rect x="'+x+'" y="'+(y+56-hh).toFixed(1)+'" width="'+bw+'" height="'+Math.max(1,hh).toFixed(1)+'" rx="3" fill="var(--q)" fill-opacity="'+(0.25+0.75*a).toFixed(2)+'"'+(j===rw[2]?' stroke="var(--o)" stroke-width="2.5"':'')+'/><text x="'+(x+bw/2)+'" y="'+(y+52-hh).toFixed(1)+'" font-size="10" text-anchor="middle" fill="var(--ink)" font-family="var(--f-mono)">'+a.toFixed(2)+'</text><text x="'+(x+bw/2)+'" y="'+(y+70)+'" font-size="10" text-anchor="middle" fill="var(--muted)">'+TOK[j]+'</text>'; }); });
+  sv.innerHTML=o;
+  // matrices
+  var M=matmul(T(Wq),Wk), html='';
+  if(h.B){ html+=smallMat("W<sub>q0</sub> (frozen)",h.Wq0,"mf")+smallMat("B ("+h.B.length+"×"+h.B[0].length+", trainable)",h.B,"ml",TR.steps===0?"Starts at zero.":"")+smallMat("A ("+h.A.length+"×4, trainable)",h.A,"ml","",FEAT)+smallMat("W<sub>k</sub> (frozen)",Wk,"mf"); }
+  else html+=smallMat("W<sub>q</sub>",Wq,"mq")+smallMat("W<sub>k</sub>",Wk,"mk");
+  html+=smallMat("W<sub>q</sub><sup>T</sup>W<sub>k</sub> (what scores depend on)",M,"mo","Row = reader's feature, column = read token's feature. Watch row e₄ → column e₂ (refers back → crop) and row e₃ → column e₁ (action → person) grow.").replace(/<th style="padding:2px 6px;text-transform:none" class="mo">(\d)<\/th>/g,function(_,d){ return '<th style="padding:2px 6px;text-transform:none" class="mo">'+FEAT[+d-1]+'</th>'; });
+  $("tr-mats").innerHTML=html;
+  $("tr-note").innerHTML=TR.mode==="full"?'All 32 numbers in W<sub>q</sub> and W<sub>k</sub> are trained. The learned matrices do not look like Part 1\'s hand-set ones, because only the product W<sub>q</sub><sup>T</sup>W<sub>k</sub> affects the scores, and many pairs give the same product.':'Only B and A are trained ('+(h.B[0].length*8)+' numbers). A rank-'+h.B[0].length+' update changes every query along '+(h.B[0].length===1?'a single direction, B':'two directions, the columns of B')+'. '+(h.B[0].length===1?'One direction has to serve both "it" and "sold", so the two goals compete; compare the loss after 100 steps with rank 2.':'Two directions can serve the two goals separately.'); }
+
+// --- symmetry demo ---
+var symInit="same";
+function drawSym(){ var R=rng(31), Wq=randM(4,4,R,0.5), Wk=randM(4,4,R,0.5), heads;
+  if(symInit==="same") heads=[{Wq:copyM(Wq),Wk:copyM(Wk)},{Wq:copyM(Wq),Wk:copyM(Wk)}];
+  else { var R2=rng(77); heads=[{Wq:Wq,Wk:Wk},{Wq:randM(4,4,R2,0.5),Wk:randM(4,4,R2,0.5)}]; }
+  for(var k=0;k<150;k++) step(heads,0.3);
+  var diff=0; for(var r=0;r<4;r++) for(var c=0;c<4;c++) diff=Math.max(diff,Math.abs(heads[0].Wq[r][c]-heads[1].Wq[r][c]),Math.abs(heads[0].Wk[r][c]-heads[1].Wk[r][c]));
+  var svg=$("c-sym"), o='', bw=36;
+  heads.forEach(function(h,hi){ var x0=hi*345; o+='<text x="'+(x0+4)+'" y="14" font-size="11.5" fill="var(--ink)" font-weight="600">head '+(hi+1)+'</text>';
+    [["it",5,2],["sold",4,0]].forEach(function(rw,ri){ var a=attRow(h.Wq,h.Wk,rw[1]).a, y=26+ri*80; o+='<text x="'+(x0+4)+'" y="'+(y+30)+'" font-size="10.5" fill="var(--muted)">'+rw[0]+'</text>';
+      a.forEach(function(w,j){ var x=x0+40+j*(bw+5), hh=w*46; o+='<rect x="'+x+'" y="'+(y+46-hh).toFixed(1)+'" width="'+bw+'" height="'+Math.max(1,hh).toFixed(1)+'" rx="3" fill="var(--q)" fill-opacity="'+(0.25+0.75*w).toFixed(2)+'"'+(j===rw[2]?' stroke="var(--o)" stroke-width="2"':'')+'/><text x="'+(x+bw/2)+'" y="'+(y+43-hh).toFixed(1)+'" font-size="9.5" text-anchor="middle" fill="var(--ink)" font-family="var(--f-mono)">'+w.toFixed(2)+'</text><text x="'+(x+bw/2)+'" y="'+(y+58)+'" font-size="9" text-anchor="middle" fill="var(--muted)">'+TOK[j].slice(0,5)+'</text>'; }); }); });
+  svg.innerHTML=o;
+  $("sym-stat").innerHTML='<span>after 150 steps, largest difference between the two heads\' weights: <b>'+diff.toFixed(4)+'</b></span><span class="muted">'+(symInit==="same"?'Exactly zero: the heads are still copies, so the second head is wasted.':'The heads now have different weights, so they are no longer copies. On this tiny two-goal task both still learn both goals; in a real model, the pressures below are what push heads towards different jobs.')+'</span>'; }
+
+$("p-true").addEventListener("input",drawNT); $("cr-x").addEventListener("input",drawCR);
+$("tr-mode").onchange=trReset; $("tr-lr").addEventListener("input",function(){ $("tr-lr-out").textContent=(+$("tr-lr").value).toFixed(2); });
+$("tr-btns").addEventListener("click",function(e){ var b=e.target.closest("button"); if(!b) return; if(b.dataset.k==="reset") trReset(); else trRun(+b.dataset.k); });
+seg("sym-init",function(k){ symInit=k; drawSym(); });
+drawNT(); drawCR(); drawChain(); drawGradMats(); trReset(); drawSym();
+})();
+
+})();
+</script>
+
+</body></html>

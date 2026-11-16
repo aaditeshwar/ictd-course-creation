@@ -209,7 +209,7 @@
         },
         {
           "type": "content",
-          "path": "content/Groundwater Behaviour Workflows.html",
+          "path": "content/aseth - groundwater behaviour workflows.html",
           "title": "Groundwater behaviour workflows (companion artifact)",
           "date": "Oct 2026"
         }
@@ -272,6 +272,12 @@
           "type": "external",
           "url": "https://www.math.unm.edu/~lil/Stat581/STL.pdf",
           "title": "STL: A Seasonal-Trend Decomposition Procedure Based on Loess"
+        },
+        {
+          "type": "content",
+          "path": "content/aseth - STL decomposition of time series.html",
+          "title": "STL decomposition of time series (companion artifact)",
+          "date": "Nov 2026"
         }
       ]
     },
@@ -283,6 +289,12 @@
           "type": "external",
           "url": "https://arxiv.org/abs/2106.09685",
           "title": "LoRA: Low-Rank Adaptation of Large Language Models"
+        },
+        {
+          "type": "content",
+          "path": "content/aseth - LoRA and transformers.html",
+          "title": "LoRA and transformers (companion artifact)",
+          "date": "Nov 2026"
         },
         {
           "type": "external",

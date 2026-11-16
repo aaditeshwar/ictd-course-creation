@@ -1,0 +1,676 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<title>STL, Step by Step</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Newsreader:opsz,wght@6..72,500;6..72,600&family=Work+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: one reading column; a running STL decomposition recomputed live in the page, shown step by step, then reused for forecasting and anomaly detection. */
+:root{
+  --bg:#F3F5F7; --surface:#FFFFFF; --ink:#12161C; --muted:#5A6472; --line:#D7DDE4;
+  --data:#3C4250; --trend:#2F5DA8; --seas:#B8611A; --rem:#6B4FB0; --anom:#C0392B; --fc:#1E8A78;
+  --trend-soft:#E3EBF7; --seas-soft:#F8ECDF; --fc-soft:#DDF1EC; --anom-soft:#F8E2DF;
+  --f-display:"Newsreader", Georgia, "Times New Roman", serif;
+  --f-body:"Work Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --f-mono:"JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+}
+@media (prefers-color-scheme: dark){ :root:not([data-theme="light"]){
+  --bg:#0F1318; --surface:#171D24; --ink:#E5EAF0; --muted:#9CA7B4; --line:#2A333D;
+  --data:#C7CED8; --trend:#7FA7EC; --seas:#EFA35E; --rem:#B39CF0; --anom:#F07A6B; --fc:#55C7B1;
+  --trend-soft:#1C2A40; --seas-soft:#382716; --fc-soft:#15302B; --anom-soft:#3A1E1B; color-scheme:dark }}
+:root[data-theme="dark"]{
+  --bg:#0F1318; --surface:#171D24; --ink:#E5EAF0; --muted:#9CA7B4; --line:#2A333D;
+  --data:#C7CED8; --trend:#7FA7EC; --seas:#EFA35E; --rem:#B39CF0; --anom:#F07A6B; --fc:#55C7B1;
+  --trend-soft:#1C2A40; --seas-soft:#382716; --fc-soft:#15302B; --anom-soft:#3A1E1B; color-scheme:dark }
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--ink);font-family:var(--f-body);font-size:16px;line-height:1.6}
+.wrap{max-width:1040px;margin:0 auto;padding-block:32px 80px;padding-left:max(16px, env(safe-area-inset-left, 0px));padding-right:max(16px, env(safe-area-inset-right, 0px));display:flex;flex-direction:column;gap:44px}
+h1,h2,h3,h4{font-family:var(--f-display);font-weight:600;text-wrap:balance;margin:0;line-height:1.2}
+h1{font-size:2.5rem} h2{font-size:1.7rem} h3{font-size:1.25rem} h4{font-size:1.05rem}
+p{margin:0;max-width:70ch}
+ul{margin:0;padding-left:20px;display:flex;flex-direction:column;gap:5px;max-width:72ch}
+code,.mono{font-family:var(--f-mono);font-size:.86em}
+.eyebrow{font-size:.74rem;letter-spacing:.1em;text-transform:uppercase;font-weight:600;color:var(--muted)}
+.muted{color:var(--muted)}
+nav.toc{display:flex;flex-wrap:wrap;gap:8px}
+nav.toc a{font-size:.88rem;color:var(--trend);text-decoration:none;border:1px solid var(--line);background:var(--surface);padding:5px 12px;border-radius:999px}
+nav.toc a:hover,nav.toc a:focus-visible{border-color:var(--trend);outline:none}
+.part{display:flex;flex-direction:column;gap:24px}
+.part-head{display:flex;flex-direction:column;gap:8px;padding-top:18px;border-top:3px solid var(--ink)}
+.stage{display:flex;flex-direction:column;gap:12px}
+.stage-head{display:flex;gap:12px;align-items:baseline;flex-wrap:wrap}
+.step{font-family:var(--f-mono);font-size:.85rem;color:var(--trend)}
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:16px;display:flex;flex-direction:column;gap:12px;min-width:0}
+.row{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:16px}
+.cols > *{min-width:0}
+.note{font-size:.86rem;color:var(--muted);border-left:3px solid var(--line);padding-left:10px;max-width:76ch}
+.callout{font-size:.92rem;background:var(--trend-soft);border-radius:8px;padding:10px 14px;max-width:none}
+.label{font-size:.78rem;font-weight:600;color:var(--muted);letter-spacing:.03em}
+.ctl{display:flex;flex-direction:column;gap:2px;font-size:.85rem;min-width:150px;flex:1 1 170px}
+.ctl output{font-family:var(--f-mono);font-size:.8rem;color:var(--trend)}
+input[type=range]{accent-color:var(--trend);width:100%}
+select,input[type=number]{font:inherit;font-size:.88rem;background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:6px;padding:5px 8px}
+input[type=number]{width:90px}
+.seg{display:inline-flex;flex-wrap:wrap;border:1px solid var(--line);border-radius:6px;overflow:hidden}
+.seg button{font:inherit;font-size:.85rem;border:0;border-right:1px solid var(--line);background:var(--surface);color:var(--ink);padding:6px 11px;cursor:pointer}
+.seg button:last-child{border-right:0}
+.seg button[aria-pressed="true"]{background:var(--trend);color:var(--surface)}
+.seg button:focus-visible,input:focus-visible,select:focus-visible,a:focus-visible{outline:2px solid var(--trend);outline-offset:2px}
+label.chk{display:inline-flex;gap:6px;align-items:center;font-size:.88rem}
+svg.chart{display:block;width:100%;height:auto}
+.legend{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:.8rem;color:var(--muted)}
+.legend span{display:inline-flex;align-items:center;gap:6px}
+.sw{display:inline-block;width:14px;height:3px;border-radius:2px}
+.stat{display:flex;flex-wrap:wrap;gap:6px 22px;font-size:.9rem}
+.stat b{font-family:var(--f-mono);font-weight:500;color:var(--trend)}
+table{border-collapse:collapse;width:100%;font-size:.87rem;font-variant-numeric:tabular-nums}
+th,td{padding:7px 9px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+thead th{font-size:.72rem;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);font-weight:600}
+td.num,th.num{text-align:right}
+.scroll{overflow-x:auto}
+/* flowchart */
+.flow{display:flex;flex-direction:column;gap:10px;align-items:stretch}
+.fbox{display:block;text-decoration:none;color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:9px 12px;font-size:.92rem}
+.fbox:hover{border-color:var(--trend)}
+.fbox b{font-weight:600}
+.fbox small{display:block;color:var(--muted);font-size:.8rem}
+.fbox.loess{background:var(--trend-soft);border-color:var(--trend)}
+.fbox.rob{background:var(--anom-soft);border-color:var(--anom)}
+.loop{border:1.5px dashed var(--line);border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:8px}
+.loop > .lbl{font-size:.78rem;font-weight:600;color:var(--muted)}
+.outer-grid{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:12px;align-items:end}
+@media (max-width:640px){ .outer-grid{grid-template-columns:1fr} h1{font-size:2rem} }
+.arrow{text-align:center;color:var(--muted);font-size:.9rem;line-height:1}
+.subgrid{display:grid;gap:6px}
+.foot{font-size:.84rem;color:var(--muted);display:flex;flex-direction:column;gap:6px;border-top:1px solid var(--line);padding-top:16px}
+</style>
+
+<div class="wrap">
+<header style="display:flex;flex-direction:column;gap:14px">
+  <span class="eyebrow">Cleveland, Cleveland, McRae &amp; Terpenning · Journal of Official Statistics, 1990 · worked example</span>
+  <h1>STL, step by step</h1>
+  <p>Seasonal-Trend decomposition using Loess splits a series into trend, seasonal and remainder: Y = T + S + R. This page runs a real STL implementation in your browser on example data, shows what every step produces, then uses the result to forecast with ARIMA and to detect anomalies from the remainder.</p>
+  <nav class="toc" aria-label="Sections"><a href="#flow">Flowchart</a><a href="#setup">Data and parameters</a><a href="#steps">The steps</a><a href="#forecast">STL + ARIMA forecast</a><a href="#anomaly">Anomalies from the remainder</a><a href="#faq">Periods and seasons</a><a href="#fourier">Fourier and eigenvalue analysis</a></nav>
+</header>
+
+<!-- FLOWCHART -->
+<section class="stage" id="flow">
+  <div class="stage-head"><h2>How the procedure fits together</h2></div>
+  <p>Every smoothing step uses <b>loess</b>: to estimate the curve at a point, take the q nearest observations, weight them by distance with a tricube function, and fit a local line by weighted least squares. Larger q, smoother curve. Click a box to see that step on the data.</p>
+  <div class="panel">
+    <a class="fbox" href="#setup" style="align-self:center;min-width:260px;text-align:center"><b>Series Y and period n(p)</b><small>regular time steps; gaps allowed</small></a>
+    <div class="arrow">↓</div>
+    <div class="loop"><span class="lbl">Outer loop, repeated n(o) times: robustness</span>
+      <div class="outer-grid">
+        <div class="loop"><span class="lbl">Inner loop, repeated n(i) times</span>
+          <div class="flow">
+            <a class="fbox" href="#s1"><b>1 · Detrend</b><small>Y − T (T = 0 on the very first pass)</small></a>
+            <a class="fbox loess" href="#s2"><b>2 · Cycle-subseries smoothing</b><small>loess on each position of the cycle separately, span n(s) → C</small></a>
+            <a class="fbox loess" href="#s3"><b>3 · Low-pass filter of C</b><small>moving averages n(p), n(p), 3, then loess n(l) → L</small></a>
+            <a class="fbox" href="#s4"><b>4 · Seasonal</b><small>S = C − L</small></a>
+            <a class="fbox" href="#s5"><b>5 · Deseasonalise</b><small>Y − S</small></a>
+            <a class="fbox loess" href="#s6"><b>6 · Trend smoothing</b><small>loess span n(t) → new T, back to step 1</small></a>
+          </div>
+        </div>
+        <div class="flow">
+          <a class="fbox rob" href="#s7"><b>Remainder</b><small>R = Y − T − S</small></a>
+          <div class="arrow">↓</div>
+          <a class="fbox rob" href="#s7"><b>Robustness weights ρ</b><small>bisquare(|R| / 6·median|R|), used in steps 2 and 6</small></a>
+        </div>
+      </div>
+    </div>
+    <div class="arrow">↓</div>
+    <a class="fbox" href="#s8" style="align-self:center;min-width:260px;text-align:center"><b>Output: Y = T + S + R</b><small>optional loess post-smoothing of S</small></a>
+    <div class="legend"><span><span class="sw" style="background:var(--trend);height:10px;width:10px"></span>loess smoothing</span><span><span class="sw" style="background:var(--anom);height:10px;width:10px"></span>robustness</span><span><span class="sw" style="background:var(--line);height:10px;width:10px"></span>arithmetic</span></div>
+  </div>
+</section>
+
+<!-- SETUP -->
+<section class="part" id="setup">
+  <div class="part-head"><span class="eyebrow">Part 1</span><h2>Data and the parameters you set</h2>
+  <p>Two example series, both synthetic so the true anomalies are known. Change the parameters and every chart below recomputes.</p></div>
+  <div class="panel">
+    <div class="row">
+      <label class="ctl" for="ds">Example series <select id="ds"><option value="ndvi">Monthly crop greenness (NDVI), 12 years, two crop seasons</option><option value="pump">Hourly pump power, 14 days, daily cycle</option></select></label>
+      <label class="ctl" for="np">n(p): observations per cycle <input type="number" id="np" value="12" min="2" max="200" step="1"></label>
+      <div class="ctl"><label for="ns">n(s): seasonal span <output id="ns-out">13</output></label><input type="range" id="ns" min="5" max="41" step="2" value="13"></div>
+      <label class="chk"><input type="checkbox" id="nsper"> periodic (fixed seasonal)</label>
+      <label class="chk"><input type="checkbox" id="robust" checked> robust (n(i) = 1, n(o) = 10)</label>
+      <button type="button" id="reset-all" style="font:inherit;font-size:.85rem;border:1px solid var(--line);background:var(--surface);color:var(--ink);border-radius:6px;padding:6px 11px;cursor:pointer">Reset everything to defaults</button>
+    </div>
+    <div class="stat" id="param-stat"></div>
+    <svg class="chart" id="c-data" viewBox="0 0 680 200" role="img" aria-label="The example series"></svg>
+    <div class="legend"><span><span class="sw" style="background:var(--data)"></span>data</span><span><span class="sw" style="background:var(--anom);height:8px;width:8px;border-radius:50%"></span>injected anomaly (ground truth)</span><span>gaps are missing values</span></div>
+    <p class="note" id="ds-note"></p>
+  </div>
+</section>
+
+<!-- STEPS -->
+<section class="part" id="steps">
+  <div class="part-head"><span class="eyebrow">Part 2</span><h2>The steps on this data</h2>
+  <div class="row"><span class="label">Show the inner loop's</span><div class="seg" role="group" aria-label="Which pass" id="pass"><button type="button" data-k="first" aria-pressed="true">first pass</button><button type="button" data-k="final" aria-pressed="false">final pass</button></div></div>
+  <p class="note">On the first pass the trend starts at zero, so the seasonal estimate still carries the level of the series. By the final pass the two have separated. Robustness weights apply only from the second outer iteration on.</p></div>
+
+  <section class="stage" id="s1"><div class="stage-head"><span class="step">1</span><h3>Detrend</h3></div>
+    <p>Subtract the current trend estimate from the data. Missing points stay missing.</p>
+    <div class="panel"><svg class="chart" id="c-s1" viewBox="0 0 680 190" role="img" aria-label="Detrended series"></svg>
+    <div class="legend"><span><span class="sw" style="background:var(--data)"></span>data Y</span><span><span class="sw" style="background:var(--trend)"></span>trend T used in this pass</span><span><span class="sw" style="background:var(--rem)"></span>detrended Y − T</span></div></div>
+  </section>
+
+  <section class="stage" id="s2"><div class="stage-head"><span class="step">2</span><h3>Cycle-subseries smoothing</h3></div>
+    <p>The core idea of STL. The detrended values at each position of the cycle form their own short series: for monthly data, all the Januaries, all the Februaries, and so on. Each is smoothed by loess across the cycles with span n(s), so each month's effect can drift slowly over the years. Each smoothed subseries is extended one cycle beyond both ends (open circles).</p>
+    <div class="panel"><svg class="chart" id="c-s2" viewBox="0 0 680 360" role="img" aria-label="Cycle subseries with loess fits"></svg>
+    <p class="note" id="s2-note"></p></div>
+  </section>
+
+  <section class="stage" id="s3"><div class="stage-head"><span class="step">3</span><h3>Low-pass filter of the smoothed subseries</h3></div>
+    <p>Putting the smoothed subseries back in time order gives C. C still contains slow, trend-like movement. A moving average of length n(p), another of n(p), one of length 3, then a loess with span n(l) extract that slow part, L. The three moving averages also trim exactly the extra cycle added at each end.</p>
+    <div class="panel"><svg class="chart" id="c-s3" viewBox="0 0 680 190" role="img" aria-label="C and its low-pass L"></svg>
+    <div class="legend"><span><span class="sw" style="background:var(--seas)"></span>C (with one extra cycle each side)</span><span><span class="sw" style="background:var(--trend)"></span>low-pass L</span></div></div>
+  </section>
+
+  <section class="stage" id="s4"><div class="stage-head"><span class="step">4</span><h3>Seasonal = C − L</h3></div>
+    <p>Removing L stops low-frequency power from leaking into the seasonal component, so the trend and seasonal filters do not compete for the same variation.</p>
+    <div class="panel"><svg class="chart" id="c-s4" viewBox="0 0 680 170" role="img" aria-label="Seasonal component"></svg></div>
+  </section>
+
+  <section class="stage" id="s5"><div class="stage-head"><span class="step">5</span><h3>Deseasonalise</h3></div>
+    <p>Subtract the seasonal from the data. What remains is trend plus remainder.</p>
+    <div class="panel"><svg class="chart" id="c-s5" viewBox="0 0 680 170" role="img" aria-label="Deseasonalised series"></svg></div>
+  </section>
+
+  <section class="stage" id="s6"><div class="stage-head"><span class="step">6</span><h3>Trend smoothing</h3></div>
+    <p>Smooth the deseasonalised series with loess, span n(t), to get the new trend. Loess gives a value at every time step, including the missing ones. This trend goes back to step 1 for the next inner pass.</p>
+    <div class="panel"><svg class="chart" id="c-s6" viewBox="0 0 680 170" role="img" aria-label="New trend over the deseasonalised series"></svg>
+    <div class="legend"><span><span class="sw" style="background:var(--data)"></span>Y − S</span><span><span class="sw" style="background:var(--trend)"></span>new trend T</span></div></div>
+  </section>
+
+  <section class="stage" id="s7"><div class="stage-head"><span class="step">Outer loop</span><h3>Remainder and robustness weights</h3></div>
+    <p>After an inner run, R = Y − T − S. With h = 6 × median|R|, each point gets weight ρ = (1 − (|R|/h)²)², or 0 when |R| ≥ h. The next inner run multiplies the loess weights in steps 2 and 6 by ρ, so outliers stop pulling on the trend and seasonal. Bars below are the final remainder; their colour shows the weight each point received.</p>
+    <div class="panel"><svg class="chart" id="c-s7" viewBox="0 0 680 190" role="img" aria-label="Remainder coloured by robustness weight"></svg>
+    <div class="stat" id="s7-stat"></div>
+    <p class="note">Turn off robustness at the top to see the outliers bend the trend and leak into the seasonal for the same month in other years.</p></div>
+  </section>
+
+  <section class="stage" id="s8"><div class="stage-head"><span class="step">Output</span><h3>The decomposition</h3></div>
+    <div class="panel"><svg class="chart" id="c-s8" viewBox="0 0 680 520" role="img" aria-label="Decomposition plot: data, trend, seasonal, remainder"></svg>
+    <p class="note">The paper also allows a final loess post-smoothing of S when the seasonal looks rough from one time step to the next, as with its daily CO₂ example. Here the seasonal is already smooth enough not to need it.</p></div>
+  </section>
+</section>
+
+<!-- FORECAST -->
+<section class="part" id="forecast">
+  <div class="part-head"><span class="eyebrow">Part 3</span><h2>STL followed by ARIMA: forecasting</h2>
+  <p>STL itself does not forecast. A common recipe splits the problem in two: forecast the seasonally adjusted series A = T + R with an ARIMA model, and forecast the seasonal by repeating its last cycle. Their sum is the forecast. Here the last two cycles are held out to check it.</p></div>
+  <div class="panel">
+    <div class="row">
+      <div class="ctl"><label for="ar-p">AR order p <output id="ar-p-out">2</output></label><input type="range" id="ar-p" min="0" max="4" step="1" value="2"></div>
+      <div class="seg" role="group" aria-label="Differencing" id="ar-d"><button type="button" data-k="1" aria-pressed="true">d = 1 (model changes)</button><button type="button" data-k="0" aria-pressed="false">d = 0 (model levels)</button></div>
+      <label class="chk"><input type="checkbox" id="ar-c" checked> include constant (drift when d = 1)</label>
+    </div>
+    <div class="cols">
+      <div style="display:flex;flex-direction:column;gap:6px"><span class="label">1 · STL on the training part, then the seasonally adjusted series A = Y − S</span><svg class="chart" id="c-f1" viewBox="0 0 680 170" role="img" aria-label="Seasonally adjusted series"></svg></div>
+      <div style="display:flex;flex-direction:column;gap:6px"><span class="label">2 · ARIMA(p, d, 0) forecast of A, plus the repeated last seasonal cycle</span><svg class="chart" id="c-f2" viewBox="0 0 680 170" role="img" aria-label="Components of the forecast"></svg></div>
+    </div>
+    <span class="label">3 · Final forecast with 80% and 95% intervals, against the held-out data</span>
+    <svg class="chart" id="c-f3" viewBox="0 0 680 220" role="img" aria-label="Forecast against held-out data"></svg>
+    <div class="legend"><span><span class="sw" style="background:var(--data)"></span>training data</span><span><span class="sw" style="background:var(--data);opacity:.45"></span>held-out data</span><span><span class="sw" style="background:var(--fc)"></span>STL + ARIMA forecast</span><span><span class="sw" style="background:var(--seas)"></span>seasonal-naive baseline</span></div>
+    <div class="stat" id="f-stat"></div>
+    <p class="note">The ARIMA here has autoregressive terms only, fitted by least squares, with intervals from the model's ψ-weights; it omits moving-average terms to keep the in-browser fit exact and simple. The seasonal interval is treated as fixed, so the bands are somewhat too narrow. In R, <code>forecast::stlf</code> runs this whole recipe; statsmodels offers <code>STLForecast</code>.</p>
+  </div>
+</section>
+
+<!-- ANOMALY -->
+<section class="part" id="anomaly">
+  <div class="part-head"><span class="eyebrow">Part 4</span><h2>Anomaly detection from the remainder</h2>
+  <p>Once trend and seasonal are removed, the remainder is what the regular pattern cannot explain. Scale it robustly, z = R / (1.4826 × MAD), and flag points where |z| exceeds a threshold. Because the injected anomalies are known, the page can score the detector.</p></div>
+  <div class="panel">
+    <div class="row">
+      <div class="ctl"><label for="k">Threshold k <output id="k-out">3.0</output></label><input type="range" id="k" min="2" max="6" step="0.25" value="3"></div>
+      <div class="seg" role="group" aria-label="STL fit" id="an-mode"><button type="button" data-k="rob" aria-pressed="true">robust STL</button><button type="button" data-k="plain" aria-pressed="false">non-robust STL</button></div>
+    </div>
+    <svg class="chart" id="c-a1" viewBox="0 0 680 200" role="img" aria-label="Data with flagged anomalies"></svg>
+    <svg class="chart" id="c-a2" viewBox="0 0 680 170" role="img" aria-label="Robust z-score of the remainder"></svg>
+    <div class="legend"><span><span class="sw" style="background:var(--anom);height:8px;width:8px;border-radius:50%"></span>flagged</span><span><span class="sw" style="background:var(--ink);height:8px;width:8px;border-radius:50%;opacity:.5"></span>true anomaly not flagged</span><span><span class="sw" style="background:var(--rem)"></span>robust z of the remainder</span></div>
+    <div class="scroll"><table id="an-table"><thead><tr><th>STL fit</th><th class="num">Flagged</th><th class="num">True hits</th><th class="num">False alarms</th><th class="num">Missed</th><th class="num">Precision</th><th class="num">Recall</th></tr></thead><tbody></tbody></table></div>
+    <p class="callout" id="an-note"></p>
+  </div>
+</section>
+
+<!-- FAQ -->
+<section class="part" id="faq">
+  <div class="part-head"><span class="eyebrow">Part 5</span><h2>Periods, seasons and what you must choose</h2></div>
+  <div class="cols">
+    <div class="panel"><h4>Is the cycle tied to a year?</h4><p style="font-size:.93rem">No. STL knows nothing about calendars. Its only notion of season is n(p), the number of observations per cycle, which can be any integer above 1: 12 for monthly data with a yearly cycle, 24 for hourly data with a daily cycle, 7 for a weekly cycle in daily data, 365 for daily data with a yearly cycle. The pump example uses 24.</p></div>
+    <div class="panel"><h4>Can it handle two seasons a year?</h4><p style="font-size:.93rem">Yes, if they repeat within one cycle. Each position in the cycle gets its own smooth curve, so the seasonal shape is unconstrained: two crop seasons, a sharp spike, anything. The NDVI example has a summer and a winter peak, and the winter one grows over the years. Several cycles of different lengths at once, such as daily plus weekly, need repeated STL (MSTL).</p></div>
+    <div class="panel"><h4>What does it require of the time axis?</h4><p style="font-size:.93rem">Equally spaced steps and a whole number of steps per cycle. Missing steps are fine. It cannot take irregular timestamps directly, and a fractional period such as 365.25 days or 52.18 weeks must be rounded: the paper drops 29 February to keep exactly 365. You also need at least two full cycles.</p></div>
+  </div>
+  <div class="panel" id="why">
+    <h4>Where the default values come from</h4>
+    <p style="font-size:.93rem">Section 5 of the paper treats each smoothing step as a linear filter and asks which frequencies it passes. Frequency here means cycles per observation; the seasonal sits at 1/n(p) and its harmonics. The design goal is that <b>the trend and the seasonal never compete for the same frequencies</b>: at any frequency, at most one of them should be passing a substantial share of the variation. If both do, variation at that frequency is split between them arbitrarily and the inner loop converges slowly. Three facts about loess drive the rules:</p>
+    <ul style="font-size:.93rem">
+      <li>A degree-1 loess with span q passes slow movement and blocks fast movement. Its response falls to 5% at about <b>1.5/q</b> cycles per observation, so a larger span means a lower cut-off.</li>
+      <li>Cycle-subseries smoothing (step 2) applies a loess of span n(s) across cycles. In time order this passes narrow bands centred on 0, 1/n(p), 2/n(p), … Each band has a half-width of about <b>1.5/(n(p)·n(s))</b>. The band at 0 is the problem: C contains slow, trend-like variation. The gap between the band at 0 and the band at 1/n(p) runs from f<sub>lower</sub> = 1.5/(n(p)·n(s)) to f<sub>upper</sub> = (1 − 1.5/n(s))/n(p).</li>
+      <li>Step 3's low-pass filter L, subtracted from C, works as a high-pass filter H = 1 − L. H has to switch from "block" to "pass" inside that gap. It must block everything below f<sub>lower</sub>, so slow variation does not enter S. It must pass everything above f<sub>upper</sub>, so the seasonal itself is left intact.</li>
+    </ul>
+    <svg class="chart" id="c-freq" viewBox="0 0 680 230" role="img" aria-label="Squared frequency responses of the STL filters for the current parameters"></svg>
+    <div class="legend"><span><span class="sw" style="background:var(--trend)"></span>trend filter, span n(t)</span><span><span class="sw" style="background:var(--seas);opacity:.55"></span>cycle-subseries filter C</span><span><span class="sw" style="background:var(--muted)"></span>high-pass H = 1 − L</span><span><span class="sw" style="background:var(--seas)"></span>final seasonal filter S = H·C</span><span><span class="sw" style="background:var(--fc-soft);height:10px;width:14px"></span>gap between f<sub>lower</sub> and f<sub>upper</sub></span></div>
+    <div class="stat" id="freq-stat"></div>
+    <div class="callout" style="display:flex;flex-direction:column;gap:8px;font-size:.9rem;background:var(--surface);border:1px solid var(--line)">
+      <b>Reading the graph</b>
+      <p><b>x-axis: frequency, in cycles per seasonal period.</b> Any series can be written as a sum of waves of different frequencies; this is the Fourier view. A value of 1 is a wave that repeats exactly once per cycle: once a year for monthly NDVI, once a day for hourly pump power. 2 repeats twice per cycle, ½ once every two cycles, and values near 0 are slow drifts. To convert, a value of x is x/n(p) cycles per observation, and its waves take n(p)/x observations to repeat. With n(p) = 12, x = ½ is a 24-month wave.</p>
+      <p><b>y-axis: squared gain, from 0 to 1.</b> For each filter, the share of a wave's variance at that frequency that comes out of the filter. 1 means the wave passes untouched and 0 means it is removed. The paper squares the gain because variance scales with amplitude squared.</p>
+      <p><b>How it follows from the inputs.</b> The curves depend on the parameters only, not on the data values.</p>
+      <ol style="margin:0;padding-left:20px;display:flex;flex-direction:column;gap:4px">
+        <li>From n(p) and n(s), derive n(l) = smallest odd ≥ n(p), and n(t) from its formula.</li>
+        <li>Write down each step's weights, the numbers it multiplies neighbouring observations by. The trend loess puts tricube weights on the n(t) nearest observations. At the centre of a symmetric window a local-line fit reduces to a weighted average, because the slope term cancels. Step 2 puts the same kind of weights on n(s) neighbouring <i>cycles</i>, so its weights sit n(p) observations apart. The low-pass L chains the three moving averages and the loess of span n(l). Part 6 plots these weights.</li>
+        <li>For each frequency f, the gain is Σ<sub>j</sub> d<sub>j</sub> cos(2π j f), where d<sub>j</sub> is the weight at lag j. Square it and plot it. Part 6 shows why this one number fully describes what a filter does to a wave.</li>
+      </ol>
+      <p><b>Where the data come in.</b> Break your series Y into waves. Each wave's variance is divided among the components by these curves. Variance at frequencies where the blue curve is high goes to the trend, where the solid orange curve is high to the seasonal, and the rest to the remainder. For the NDVI example, the slow decline sits near 0 and goes to the trend. The two-crop pattern puts variance at 1 and at 2, since two peaks per year make a second harmonic, and goes to the seasonal. Month-to-month noise is spread across all frequencies, so most of it lands between the orange peaks, in the remainder. Robustness weights change this picture only for points they down-weight.</p>
+    </div>
+
+    <p class="note">The curves are squared frequency responses at interior points, computed from the actual filter weights for the n(p) and n(s) set at the top of the page, as in the paper's Figure 12. Set n(s) to 5 to watch the gap shrink and H spill out of it. <a href="#fourier">Part 6</a> explains why a filter can be summarised by a curve like this.</p>
+  </div>
+  <div class="panel">
+    <h4>Parameters the analyst sets, and why the rules are what they are</h4>
+    <div class="scroll"><table style="min-width:860px"><thead><tr><th>Parameter</th><th>You choose?</th><th>Paper's rule</th><th>Why</th><th>R <code>stl()</code> / Python <code>STL()</code></th></tr></thead><tbody>
+      <tr><td>n(p) period</td><td><b>Yes</b></td><td>Observations per cycle, from the data</td><td>This is the only place the length of the cycle enters. Every other rule is stated relative to n(p), so the defaults carry over unchanged from 12 months to 24 hours to 365 days.</td><td>ts frequency / <code>period</code></td></tr>
+      <tr><td>n(s) seasonal span</td><td><b>Yes</b>, the main judgment</td><td>Odd, ≥ 7; choose it with the seasonal-diagnostic plot</td><td><b>At least 7:</b> as n(s) falls, the seasonal bands widen and the gap narrows. At n(s) = 7 the gap runs from 0.21/n(p) to 0.79/n(p), and the paper's Figure 13 shows the default low-pass filter's transition just fits inside it for periods from 4 to 362. Below 7 it no longer fits, so trend and seasonal start sharing frequencies. Spans of 1 or 3 do no smoothing, and 5 smooths very little.<br><b>Odd:</b> the paper requires odd spans without stating why. My reading is that an odd span gives a symmetric window, with the same number of neighbours on each side of the centre point, so the smoother does not shift the curve in time.<br><b>Above 7</b> is not set by any rule: it says how fast the seasonal is allowed to change, which depends on what drives the series.</td><td><code>s.window</code> / <code>seasonal</code> (default 7)</td></tr>
+      <tr><td>n(l) low-pass span</td><td>No</td><td>Smallest odd integer ≥ n(p)</td><td>This puts the low-pass filter's 50% point near 1/(2·n(p)), the midpoint of the gap, so H blocks below f<sub>lower</sub> and passes above f<sub>upper</sub> (it holds for every n(s) ≥ 7). A much smaller n(l) lets slow variation leak into S. A much larger n(l) cuts into the seasonal band. The three moving averages before the loess have exact zeros at 1/n(p) and its harmonics, so they cannot remove seasonal power.</td><td><code>l.window</code> / <code>low_pass</code></td></tr>
+      <tr><td>n(t) trend span</td><td>Usually not</td><td>Smallest odd ≥ 1.5·n(p) / (1 − 1.5/n(s))</td><td><b>Lower bound:</b> the trend's cut-off 1.5/n(t) must sit at or below f<sub>upper</sub> = (1 − 1.5/n(s))/n(p), so the trend does not absorb seasonal variation. Solving for n(t) gives the formula. For n(s) ≥ 7 it lies between about 1.5·n(p) and 2·n(p).<br><b>Smallest:</b> the trend must also absorb persistent long-term movement, which would otherwise distort the seasonal. And slow swings should not land in the remainder, where the robustness weights would wrongly down-weight them. Both favour the smallest n(t) the bound allows.</td><td><code>t.window</code> / <code>trend</code></td></tr>
+      <tr><td>Robustness</td><td><b>Yes</b>: on or off</td><td>Off: n(i) = 2, n(o) = 0<br>On: n(i) = 1, n(o) = 5 to 10</td><td><b>Off or on</b> depends on knowledge of the series and diagnostic plots: use it when non-Gaussian, extreme, transient values are present.<br><b>n(i) = 2:</b> when the spans follow the rules above, the trend and seasonal filters barely overlap. The eigenvalue analysis then shows the inner loop is essentially converged after the first pass. A second pass gives near certainty, which matters because end effects can slow it.<br><b>n(i) = 1 with robustness:</b> in nested iterations it does not pay to refine the inner loop fully, since the outer loop repeats it anyway.<br><b>n(o) = 5 / 10:</b> found empirically: 5 sufficed for the paper's unemployment series, while its daily CO₂ series needed 10. A convergence test is an alternative.</td><td><code>robust</code>, <code>inner</code>, <code>outer</code> / <code>robust</code></td></tr>
+      <tr><td>Loess degrees</td><td>No</td><td>Degree 1 for steps 2, 3 and 6; degree 2 for post-smoothing</td><td>The frequency analysis above assumes degree 1. Post-smoothing uses degree 2 because a locally quadratic fit follows the peaks and troughs of a seasonal curve with less flattening.</td><td><code>s.degree</code> (default 0!), <code>t.degree</code>, <code>l.degree</code> / <code>*_deg</code></td></tr>
+      <tr><td>Post-smoothing of S</td><td>Optional</td><td>Degree 2, small span</td><td>Only when S looks rough from step to step, as with daily data where n(p) = 365 and each day's subseries is smoothed separately.</td><td>not built in</td></tr>
+    </tbody></table></div>
+    <p class="note">STL is additive. For effects that scale with the level, decompose the logarithm of the series.</p>
+  </div>
+</section>
+
+<!-- FOURIER -->
+<section class="part" id="fourier">
+  <div class="part-head"><span class="eyebrow">Part 6</span><h2>Under the hood: the Fourier and eigenvalue analysis</h2>
+  <p>The rules in Part 5 come from Section 5 of the paper. That section turns STL's loops of smoothers into something you can analyse one frequency at a time. It takes four ideas, built up below.</p></div>
+
+  <section class="stage"><div class="stage-head"><span class="step">6.1</span><h3>Every smoothing step is a matrix</h3></div>
+    <p><b>Start from the input.</b> The series is a column of N numbers, <b>Y</b> = (Y<sub>1</sub>, …, Y<sub>N</sub>). The parameters n(p), n(s), n(l) and n(t) fix the weights each step uses. Leave out the robustness weights: they depend on the data and make STL nonlinear. Then every step does the same thing. It takes an input column <b>w</b> and produces an output column <b>x</b>, each output point a fixed weighted sum of input points:</p>
+    <div class="panel" style="font-family:var(--f-mono);font-size:.9rem;gap:6px;align-items:flex-start"><div>x<sub>v</sub> = Σ<sub>u</sub> d<sub>vu</sub> · w<sub>u</sub>&nbsp;&nbsp;&nbsp;&nbsp;i.e.&nbsp;&nbsp;&nbsp;x = D·w</div></div>
+    <ul style="font-size:.93rem">
+      <li><b>w</b>: whatever goes into the step. Step 2 takes Y − T (the detrended data), step 6 takes Y − S (the deseasonalised data).</li>
+      <li><b>x</b>: what comes out, for example the new trend in step 6.</li>
+      <li><b>D</b>: the step's <i>operator matrix</i>. Entry d<sub>vu</sub> is the weight that input point u gets when output point v is computed. Row v is that output point's recipe. Most entries are zero, because loess only looks at nearby points.</li>
+    </ul>
+    <p><b>A worked row.</b> Take the trend loess with n(t) = 7. Row v has seven non-zero entries, at u = v−3 … v+3. The tricube W(|u−v|/3) gives 0, 0.35, 0.89, 1, 0.89, 0.35, 0. Divided by their sum, 3.48, they become <span class="mono">0, 0.10, 0.26, 0.29, 0.26, 0.10, 0</span>. So the trend at v is 0.10·w<sub>v−2</sub> + 0.26·w<sub>v−1</sub> + 0.29·w<sub>v</sub> + 0.26·w<sub>v+1</sub> + 0.10·w<sub>v+2</sub>. Row v+1 has the same numbers shifted one column right. Near the ends of the series the rows differ, because the window is one-sided there.</p>
+    <p><b>The matrices the paper names.</b> Each one comes straight from a step in the flowchart:</p>
+    <div class="scroll"><table style="min-width:560px"><thead><tr><th>Matrix</th><th>Step</th><th>Size</th><th>What a row holds</th></tr></thead><tbody>
+      <tr><td><b>C</b></td><td>2 · cycle-subseries smoothing</td><td>(N + 2n(p)) × N</td><td>loess weights over n(s) neighbouring cycles, so they sit n(p) apart; extra rows give the extended cycle at each end</td></tr>
+      <tr><td><b>L</b></td><td>3 · low-pass filter</td><td>N × (N + 2n(p))</td><td>moving averages n(p), n(p), 3, then loess n(l), chained into one set of weights</td></tr>
+      <tr><td><b>P</b></td><td>(bookkeeping)</td><td>N × (N + 2n(p))</td><td>picks out the middle N points of C, dropping the extended ends</td></tr>
+      <tr><td><b>S</b> = (P − L)C</td><td>2–4 · seasonal</td><td>N × N</td><td>everything that turns detrended data into the seasonal</td></tr>
+      <tr><td><b>T</b></td><td>6 · trend loess</td><td>N × N</td><td>tricube weights over n(t) neighbours, as in the worked row</td></tr>
+      <tr><td><b>I</b></td><td></td><td>N × N</td><td>identity: I·w = w, so (I − T)·Y is "Y minus its trend"</td></tr>
+    </tbody></table></div>
+    <p><b>One pass, as matrices.</b> On pass 1 the trend is 0, so step 2's input is Y itself and the seasonal is S·Y. Step 6's input is Y − S·Y = (I − S)·Y, so the trend is T(I − S)·Y. Later passes feed the previous trend back in. Write S<sub>k</sub> and T<sub>k</sub> for the matrices that turn Y into the seasonal and trend after pass k:</p>
+    <div class="panel" style="font-family:var(--f-mono);font-size:.88rem;gap:6px">
+      <div>pass 1:&nbsp;&nbsp; S₁ = S&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;T₁ = T(I − S₁)&nbsp;&nbsp;&nbsp;<span class="muted">// trend starts at 0; smooth the deseasonalised data</span></div>
+      <div>pass k:&nbsp;&nbsp; S<sub>k</sub> = S(I − T<sub>k−1</sub>)&nbsp;&nbsp;&nbsp;&nbsp;T<sub>k</sub> = T(I − S<sub>k</sub>)&nbsp;&nbsp;<span class="muted">// detrend → seasonal; deseasonalise → trend</span></div>
+    </div>
+    <p>After the loop ends, the seasonal component is S̃·Y and the trend is T̃·Y, for final matrices S̃ and T̃. The data appear only at the very end, multiplied on the right. Multiplied out, S̃ and T̃ are alternating sums such as S − ST + STS − …, with N × N matrices that are hard to reason about directly. 6.2 makes them simple.</p>
+  </section>
+
+  <section class="stage"><div class="stage-head"><span class="step">6.2</span><h3>Cosines pass through a smoother unchanged in shape</h3></div>
+    <p>Assume the series wraps around, so point N+1 is point 1. This ignores end effects, and the paper accepts the approximation when the spans are small relative to N. Every row of D is then the same weights shifted along: d<sub>vu</sub> depends only on the lag j = v − u, so we can write it as <b>d<sub>j</sub></b>. Such a matrix is called <b>circulant</b>. Because loess and the moving averages here are symmetric, d<sub>j</sub> = d<sub>−j</sub>.</p>
+    <p>Now feed in a pure wave, w<sub>u</sub> = cos(2π f u), with <b>f</b> in cycles per observation. The output is</p>
+    <div class="panel" style="font-family:var(--f-mono);font-size:.9rem;gap:6px;align-items:flex-start">
+      <div>x<sub>v</sub> = Σ<sub>j</sub> d<sub>j</sub> cos(2πf(v − j))</div>
+      <div>&nbsp;&nbsp;&nbsp;= Σ<sub>j</sub> d<sub>j</sub> [cos(2πfv)cos(2πfj) + sin(2πfv)sin(2πfj)]</div>
+      <div>&nbsp;&nbsp;&nbsp;= cos(2πfv) · <b>Σ<sub>j</sub> d<sub>j</sub> cos(2πfj)</b> &nbsp;&nbsp;<span class="muted">// sine terms cancel because d<sub>j</sub> = d<sub>−j</sub></span></div>
+      <div>&nbsp;&nbsp;&nbsp;= D*(f) · w<sub>v</sub></div>
+    </div>
+    <p>So the same cosine comes back, multiplied by one number, <b>D*(f)</b>. In matrix language the cosine is an <b>eigenvector</b> of D and D*(f) is its <b>eigenvalue</b>. D*(f) is also the Fourier transform of the weights, the "gain" or "frequency response" plotted in Part 5. Every circulant matrix has the same eigenvectors, the cosines (and sines) at the Fourier frequencies f = k/N. Only the eigenvalues differ from filter to filter.</p>
+    <p><b>Back to the data.</b> The discrete Fourier transform writes Y exactly as a sum of such waves, Y = Σ<sub>k</sub> (a<sub>k</sub> cos + b<sub>k</sub> sin)(2π k v / N). Applying any STL step then just multiplies each wave by that step's D*(f<sub>k</sub>). Try it below. Pick a step, whose weights d<sub>j</sub> come from the parameters at the top of the page, and a frequency. A cosine comes out as an exact scaled copy; a square wave, which mixes many frequencies, comes out with a different shape.</p>
+    <div class="panel">
+      <div class="row">
+        <label class="ctl" for="fo-filter">Filter <select id="fo-filter"><option value="T" selected>Trend loess, span n(t)</option><option value="C">Cycle-subseries smoothing C</option><option value="L">Low-pass L</option><option value="S">Whole seasonal step S = (1 − L)·C</option></select></label>
+        <div class="ctl"><label for="fo-f">Input frequency, cycles per seasonal period <output id="fo-f-out">0.40</output></label><input type="range" id="fo-f" min="0" max="2" step="0.02" value="0.4"></div>
+        <div class="seg" role="group" aria-label="Input shape" id="fo-shape"><button type="button" data-k="cos" aria-pressed="true">cosine</button><button type="button" data-k="sq" aria-pressed="false">square wave</button></div>
+      </div>
+      <div class="cols" style="grid-template-columns:minmax(0,1fr)">
+        <div style="display:flex;flex-direction:column;gap:6px"><span class="label">The step's weights d<sub>j</sub>: one row of its matrix D, centred on the output point (lag j = 0)</span><svg class="chart" id="c-fo-w" viewBox="0 0 680 190" role="img" aria-label="Filter weights"></svg></div>
+        <div style="display:flex;flex-direction:column;gap:6px"><span class="label">Input and output</span><svg class="chart" id="c-fo-io" viewBox="0 0 680 190" role="img" aria-label="Input and output of the filter"></svg></div>
+      </div>
+      <div class="legend"><span><span class="sw" style="background:var(--muted)"></span>input</span><span><span class="sw" style="background:var(--fc)"></span>output, computed by applying the weights</span><span><span class="sw" style="background:var(--anom)"></span>input × D*(f)</span></div>
+      <div class="stat" id="fo-stat"></div>
+    </div>
+  </section>
+
+  <section class="stage"><div class="stage-head"><span class="step">6.3</span><h3>Matrices become numbers, one frequency at a time</h3></div>
+    <p>All of STL's circulant matrices share the same eigenvectors, the cosines. So any product or sum of them acts on a cosine of frequency f by multiplying it by the matching product or sum of numbers. The whole analysis then splits into separate, independent problems, one per frequency. At frequency f, let <b>t</b> = T*(f) and <b>s</b> = S*(f) be the trend and seasonal gains, the curves already drawn in Part 5. The building blocks multiply the same way:</p>
+    <ul style="font-size:.93rem"><li>C*(f) = T*<sub>n(s)</sub>(n(p)·f). The cycle-subseries filter is a loess of span n(s), but its points are n(p) apart, so its response is the loess response squeezed by a factor of n(p). That is why it repeats at every multiple of 1/n(p).</li><li>S*(f) = (1 − L*(f))·C*(f), and L* is itself the product of the gains of the three moving averages and the loess of span n(l).</li></ul>
+    <p>The pass recursion of 6.1 becomes arithmetic on two numbers: s<sub>k</sub> = s·(1 − t<sub>k−1</sub>) and t<sub>k</sub> = t·(1 − s<sub>k</sub>), starting from t₀ = 0. Its limit gives the share of a cosine at frequency f that ends up in each component:</p>
+    <div class="panel" style="font-family:var(--f-mono);font-size:.92rem;gap:6px;align-items:flex-start">
+      <div>seasonal share s̃ = s(1 − t) / (1 − t·s)</div><div>trend share&nbsp;&nbsp;&nbsp; t̃ = t(1 − s) / (1 − t·s)</div><div>remainder&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; 1 − s̃ − t̃</div>
+    </div>
+  </section>
+
+  <section class="stage"><div class="stage-head"><span class="step">6.4</span><h3>The design criterion, and why one or two passes suffice</h3></div>
+    <p>These formulas give the paper's criterion. If at every frequency at least one of s and t is close to zero, then s̃ ≈ s and t̃ ≈ t. The final answer then equals the first pass, so the inner loop has nothing left to do: hence n(i) = 1 or 2. If both are substantial at some frequency, variation there is <i>split</i> between trend and seasonal. Both shares shrink, the leftover goes to the remainder, and more passes are needed to get there. The rules for n(l), n(s) and n(t) in Part 5 are what keep s and t apart. Pick a frequency below, or shrink n(t) below its default to force a clash. The remainder curve is not a failure. Frequencies in the gap, and those between the seasonal harmonics, belong to neither component by design: that is the noise.</p>
+    <div class="panel">
+      <div class="row">
+        <div class="ctl"><label for="ev-f">Frequency, cycles per seasonal period <output id="ev-f-out">0.40</output></label><input type="range" id="ev-f" min="0" max="2" step="0.01" value="0.4"></div>
+        <div class="ctl"><label for="ev-nt">n(t) for this analysis <output id="ev-nt-out">default</output></label><input type="range" id="ev-nt" min="3" max="61" step="2" value="23"></div>
+        <button type="button" id="ev-reset" style="font:inherit;font-size:.85rem;border:1px solid var(--line);background:var(--surface);color:var(--ink);border-radius:6px;padding:6px 11px;cursor:pointer">reset n(t) to default</button>
+      </div>
+      <div class="cols" style="grid-template-columns:minmax(0,1fr)">
+        <div style="display:flex;flex-direction:column;gap:6px"><span class="label">Pass by pass at the chosen frequency</span><svg class="chart" id="c-ev-k" viewBox="0 0 680 210" role="img" aria-label="Seasonal and trend gains by inner-loop pass"></svg></div>
+        <div style="display:flex;flex-direction:column;gap:6px"><span class="label">Where variation at each frequency ends up after convergence</span><svg class="chart" id="c-ev-share" viewBox="0 0 680 210" role="img" aria-label="Final shares across frequencies"></svg></div>
+      </div>
+      <div class="legend"><span><span class="sw" style="background:var(--seas)"></span>seasonal</span><span><span class="sw" style="background:var(--trend)"></span>trend</span><span><span class="sw" style="background:var(--rem)"></span>remainder</span><span><span class="sw" style="background:var(--muted)"></span>dashed: first pass (s₁, t₁)</span></div>
+      <span class="label">Inner-loop passes needed to get within 0.01 of the limit</span>
+      <svg class="chart" id="c-ev-pass" viewBox="0 0 680 130" role="img" aria-label="Passes needed per frequency"></svg>
+      <div class="stat" id="ev-stat"></div>
+      <p class="note">All of this is linear analysis of the inner loop without robustness weights, on a wrapped-around series. In practice end effects and persistent long-term components can slow convergence a little, which is why the paper recommends two passes rather than one.</p>
+    </div>
+  </section>
+</section>
+
+<footer class="foot">
+  <p><b>What is real and what is illustrative.</b> The STL here follows the paper's six steps, loops and robustness weights exactly, with loess of degree 1 throughout. The two series are synthetic with known anomalies. The ARIMA is a least-squares autoregressive model with differencing; a full ARIMA would add moving-average terms estimated by maximum likelihood.</p>
+  <p>Source: R. B. Cleveland, W. S. Cleveland, J. E. McRae, I. Terpenning, “STL: A Seasonal-Trend Decomposition Procedure Based on Loess”, Journal of Official Statistics 6(1), 3–73 (1990).</p>
+</footer>
+</div>
+
+<script>
+(function(){
+"use strict";
+function $(id){ return document.getElementById(id); }
+function css(n){ return getComputedStyle(document.documentElement).getPropertyValue(n).trim(); }
+function rng(seed){ return function(){ seed|=0; seed=seed+0x6D2B79F5|0; var t=Math.imul(seed^seed>>>15,1|seed); t=t+Math.imul(t^t>>>7,61|t)^t; return ((t^t>>>14)>>>0)/4294967296; }; }
+function gauss(R){ var u=Math.max(1e-12,R()), v=R(); return Math.sqrt(-2*Math.log(u))*Math.cos(2*Math.PI*v); }
+function oddUp(x){ var n=Math.ceil(x); return n%2?n:n+1; }
+function seg(id,fn){ var el=$(id); el.addEventListener("click",function(e){ var b=e.target.closest("button"); if(!b) return; el.querySelectorAll("button").forEach(function(x){ x.setAttribute("aria-pressed",x===b?"true":"false"); }); fn(b.dataset.k); }); }
+function median(a){ var b=a.filter(function(v){ return isFinite(v); }).sort(function(x,y){ return x-y; }); if(!b.length) return 0; var m=b.length>>1; return b.length%2?b[m]:(b[m-1]+b[m])/2; }
+
+// ---------- data ----------
+function bump(m,c,w,p){ var d=Math.abs(m-c); d=Math.min(d,p-d); return Math.exp(-0.5*(d/w)*(d/w)); }
+var DATA={
+ ndvi:(function(){ var R=rng(21), N=144, y=[], truth={};
+   for(var t=0;t<N;t++){ var m=t%12, tr=0.46-0.0005*t+0.035*Math.exp(-Math.pow((t-96)/18,2)), rabi=(0.06+0.09*t/143)*bump(m,1.5,1.0,12), kharif=0.17*bump(m,8.3,1.3,12); y.push(tr+rabi+kharif+0.011*gauss(R)); }
+   [[30,-0.10],[31,-0.14],[32,-0.08],[77,0.20],[106,-0.15],[107,-0.10]].forEach(function(a){ y[a[0]]+=a[1]; truth[a[0]]=1; });
+   [50,51,90].forEach(function(i){ y[i]=NaN; });
+   return {y:y, np:12, truth:truth, start:2013, unit:"NDVI", dec:3, hold:24,
+     xlab:function(i){ return i%24===0?String(2013+i/12):null; },
+     note:"Monthly NDVI of a farmed area, 2013–2024. A summer (kharif) peak around September and a winter (rabi) peak around February; the winter crop expands over the years, so the seasonal shape is not fixed. Injected: a drought in July–September 2015, a bad-pixel spike in June 2019, a fire in November–December 2021. Three months are missing (cloud)."}; })(),
+ pump:(function(){ var R=rng(8), N=336, y=[], truth={};
+   for(var t=0;t<N;t++){ var h=t%24, tr=18+0.012*t+2*Math.sin(t/60), s=5+28*bump(h,7.5,1.2,24)+22*bump(h,19,1.5,24); y.push(tr+s+1.6*gauss(R)); }
+   for(var t2=223;t2<=228;t2++){ y[t2]=1.5+R(); truth[t2]=1; } y[200]+=34; truth[200]=1; y[290]-=22; truth[290]=1;
+   [150,151,152].forEach(function(i){ y[i]=NaN; });
+   return {y:y, np:24, truth:truth, unit:"kW", dec:1, hold:48,
+     xlab:function(i){ return i%48===0?"day "+(i/24+1):null; },
+     note:"Hourly power drawn by an irrigation pump over 14 days: a morning and an evening pumping peak each day, with a slowly rising base load. Injected: a six-hour pump failure on day 10, a surge on day 9, a sudden drop on day 13. Three hours are missing."}; })()
+};
+
+// ---------- loess ----------
+function loess(xs, ys, ws, q, deg, xe){
+  var n=xs.length, out=new Array(xe.length);
+  if(n===0){ for(var k=0;k<xe.length;k++) out[k]=NaN; return out; }
+  var d=new Array(n);
+  for(var e=0;e<xe.length;e++){
+    var x0=xe[e]; for(var i=0;i<n;i++) d[i]=Math.abs(xs[i]-x0);
+    var sd=d.slice().sort(function(a,b){ return a-b; }), lam=q<=n?sd[q-1]:sd[n-1]*q/n; if(!(lam>0)) lam=1e-9; lam*=1.000001;
+    var S0=0,S1=0,S2=0,S3=0,S4=0,T0=0,T1=0,T2=0;
+    for(i=0;i<n;i++){ var u=d[i]/lam; if(u>=1) continue; var w=Math.pow(1-u*u*u,3)*ws[i]; if(w<=0) continue; var dx=xs[i]-x0, yy=ys[i];
+      S0+=w; S1+=w*dx; S2+=w*dx*dx; S3+=w*dx*dx*dx; S4+=w*dx*dx*dx*dx; T0+=w*yy; T1+=w*dx*yy; T2+=w*dx*dx*yy; }
+    if(S0<=0){ out[e]=NaN; continue; }
+    var val=T0/S0;
+    if(deg>=1){ var det=S0*S2-S1*S1; if(Math.abs(det)>1e-12*Math.max(1,S0*S2)) val=(S2*T0-S1*T1)/det; }
+    if(deg>=2){ var A=[[S0,S1,S2],[S1,S2,S3],[S2,S3,S4]], b=[T0,T1,T2], sol=solve3(A,b); if(sol) val=sol[0]; }
+    out[e]=val; }
+  return out; }
+function solve3(A,b){ var M=A.map(function(r,i){ return r.concat([b[i]]); }), n=3;
+  for(var c=0;c<n;c++){ var p=c; for(var r=c+1;r<n;r++) if(Math.abs(M[r][c])>Math.abs(M[p][c])) p=r; if(Math.abs(M[p][c])<1e-12) return null; var tmp=M[c]; M[c]=M[p]; M[p]=tmp;
+    for(r=0;r<n;r++){ if(r===c) continue; var f=M[r][c]/M[c][c]; for(var k=c;k<=n;k++) M[r][k]-=f*M[c][k]; } }
+  return M.map(function(r,i){ return r[n]/M[i][i]; }); }
+function ma(a,len){ var out=[], s=0; for(var i=0;i<a.length;i++){ s+=a[i]; if(i>=len) s-=a[i-len]; if(i>=len-1) out.push(s/len); } return out; }
+
+// ---------- STL ----------
+function stl(y, np, ns, robust, periodic){
+  var N=y.length, nl=oddUp(np), nt=oddUp(1.5*np/(1-1.5/(periodic?1e9:ns))), ni=robust?1:2, no=robust?10:0;
+  var qs=periodic?1e7:ns, sdeg=periodic?0:1;
+  var T=new Array(N).fill(0), S=new Array(N).fill(0), rho=new Array(N).fill(1), snaps={}, idx=[]; for(var v=0;v<N;v++) idx.push(v);
+  for(var o=0;o<=no;o++){
+    for(var it=0;it<ni;it++){
+      var Tin=T.slice(), D=y.map(function(v2,i){ return v2-T[i]; });
+      var C=new Array(N+2*np).fill(NaN), sub=[];
+      for(var k=0;k<np;k++){ var xs=[],ys=[],ws=[], m=Math.ceil((N-k)/np); for(var j=0;j<m;j++){ var t=k+j*np; if(isFinite(D[t])){ xs.push(j); ys.push(D[t]); ws.push(rho[t]); } }
+        var xe=[]; for(var j2=-1;j2<=m;j2++) xe.push(j2); var fit=loess(xs,ys,ws,qs,sdeg,xe);
+        for(var j3=-1;j3<=m;j3++){ var tt=k+j3*np; if(tt>=-np&&tt<N+np) C[tt+np]=fit[j3+1]; }
+        sub.push({k:k,xs:xs,ys:ys,xe:xe,fit:fit}); }
+      var lp=ma(ma(ma(C,np),np),3), L=loess(idx,lp,new Array(N).fill(1),nl,1,idx);
+      for(v=0;v<N;v++) S[v]=C[v+np]-L[v];
+      var Dsa=y.map(function(v2,i){ return v2-S[i]; }), ox=[],oy=[],ow=[]; for(v=0;v<N;v++) if(isFinite(Dsa[v])){ ox.push(v); oy.push(Dsa[v]); ow.push(rho[v]); }
+      T=loess(ox,oy,ow,nt,1,idx);
+      var snap={Tin:Tin,D:D,C:C,L:L,S:S.slice(),Dsa:Dsa,T:T.slice(),sub:sub};
+      if(!snaps.first) snaps.first=snap; snaps.final=snap; }
+    var R=y.map(function(v2,i){ return v2-T[i]-S[i]; }), h=6*median(R.map(Math.abs));
+    if(o<no) rho=R.map(function(r){ if(!isFinite(r)) return 1; var u=Math.abs(r)/h; return u<1?Math.pow(1-u*u,2):0; }); }
+  var Rf=y.map(function(v2,i){ return v2-T[i]-S[i]; });
+  return {T:T,S:S,R:Rf,rho:rho,snaps:snaps,nl:nl,nt:nt,ni:ni,no:no}; }
+
+// ---------- charts ----------
+function nice(lo,hi,n){ var r=(hi-lo)||1, st=Math.pow(10,Math.floor(Math.log10(r/n))), m=r/n/st; st*=m>5?10:m>2?5:m>1?2:1; var a=Math.ceil(lo/st)*st, out=[]; for(var v=a;v<=hi+1e-9;v+=st) out.push(+v.toFixed(10)); return out; }
+function chart(svg,o){
+  var W=680,H=+svg.getAttribute("viewBox").split(" ")[3], L=48,Rm=14,T=10+(o.top||0),B=24, x0=o.x0!=null?o.x0:0, x1=o.x1!=null?o.x1:DS.y.length-1;
+  var lo=Infinity,hi=-Infinity; (o.series||[]).concat(o.bands||[]).forEach(function(s){ (s.y||[]).concat(s.lo||[],s.hi||[]).forEach(function(v,i){ var xi=(s.off||0)+i; if(isFinite(v)&&xi>=x0&&xi<=x1){ lo=Math.min(lo,v); hi=Math.max(hi,v); } }); });
+  (o.bars||[]).forEach(function(b){ b.y.forEach(function(v){ if(isFinite(v)){ lo=Math.min(lo,v,0); hi=Math.max(hi,v,0); } }); });
+  if(o.yr){ lo=Math.min(lo,o.yr[0]); hi=Math.max(hi,o.yr[1]); }
+  if(!isFinite(lo)){ lo=0; hi=1; } var pad=(hi-lo)*0.06||0.5; lo-=pad; hi+=pad;
+  function X(i){ return L+(i-x0)/(x1-x0||1)*(W-L-Rm); } function Y(v){ return T+(hi-v)/(hi-lo)*(H-T-B); }
+  var s='';
+  nice(lo,hi,4).forEach(function(v){ s+='<line x1="'+L+'" x2="'+(W-Rm)+'" y1="'+Y(v).toFixed(1)+'" y2="'+Y(v).toFixed(1)+'" stroke="var(--line)" stroke-width="1"/><text x="'+(L-6)+'" y="'+(Y(v)+4).toFixed(1)+'" text-anchor="end" font-size="10" fill="var(--muted)" font-family="var(--f-mono)">'+(+v.toFixed(DS.dec))+'</text>'; });
+  for(var i=Math.ceil(x0);i<=x1;i++){ var lab=DS.xlab(i); if(lab){ s+='<line x1="'+X(i).toFixed(1)+'" x2="'+X(i).toFixed(1)+'" y1="'+T+'" y2="'+(H-B)+'" stroke="var(--line)" stroke-dasharray="2 3"/><text x="'+X(i).toFixed(1)+'" y="'+(H-8)+'" text-anchor="middle" font-size="10" fill="var(--muted)">'+lab+'</text>'; } }
+  if(o.title) s+='<text x="'+L+'" y="'+(T-2)+'" font-size="11" fill="var(--muted)">'+o.title+'</text>';
+  if(o.vline!=null) s+='<line x1="'+X(o.vline)+'" x2="'+X(o.vline)+'" y1="'+T+'" y2="'+(H-B)+'" stroke="var(--ink)" stroke-dasharray="4 3"/>';
+  (o.bands||[]).forEach(function(b){ var top=[],bot=[]; b.lo.forEach(function(v,i){ var xi=(b.off||0)+i; top.push(X(xi).toFixed(1)+","+Y(b.hi[i]).toFixed(1)); bot.unshift(X(xi).toFixed(1)+","+Y(v).toFixed(1)); }); s+='<polygon points="'+top.concat(bot).join(" ")+'" fill="'+b.color+'" fill-opacity="'+b.op+'"/>'; });
+  (o.hlines||[]).forEach(function(h){ s+='<line x1="'+L+'" x2="'+(W-Rm)+'" y1="'+Y(h.v)+'" y2="'+Y(h.v)+'" stroke="'+h.color+'" stroke-dasharray="5 4"/>'; });
+  (o.bars||[]).forEach(function(b){ var bw=Math.max(1,(W-L-Rm)/(x1-x0+1)*0.7); b.y.forEach(function(v,i){ var xi=(b.off||0)+i; if(!isFinite(v)||xi<x0||xi>x1) return; var y0=Y(0), y1=Y(v); s+='<rect x="'+(X(xi)-bw/2).toFixed(1)+'" y="'+Math.min(y0,y1).toFixed(1)+'" width="'+bw.toFixed(1)+'" height="'+Math.max(0.5,Math.abs(y1-y0)).toFixed(1)+'" fill="'+(b.colorFn?b.colorFn(i):b.color)+'"/>'; }); });
+  (o.series||[]).forEach(function(se){ var d='', pen=false; se.y.forEach(function(v,i){ var xi=(se.off||0)+i; if(!isFinite(v)||xi<x0||xi>x1){ pen=false; return; } d+=(pen?'L':'M')+X(xi).toFixed(1)+' '+Y(v).toFixed(1); pen=true; });
+    s+='<path d="'+d+'" fill="none" stroke="'+se.color+'" stroke-width="'+(se.w||1.4)+'"'+(se.dash?' stroke-dasharray="'+se.dash+'"':'')+(se.op?' stroke-opacity="'+se.op+'"':'')+' stroke-linejoin="round"/>'; });
+  (o.points||[]).forEach(function(p){ if(!isFinite(p.y)) return; s+='<circle cx="'+X(p.i).toFixed(1)+'" cy="'+Y(p.y).toFixed(1)+'" r="'+(p.r||3.5)+'" fill="'+(p.fill||'none')+'" stroke="'+p.color+'" stroke-width="1.5"'+(p.op?' opacity="'+p.op+'"':'')+'/>'; });
+  svg.innerHTML=s; }
+
+// ---------- state ----------
+var DS, st={ds:"ndvi",pass:"first",ar:{p:2,d:1,c:true},k:3,an:"rob"}, FIT, FIT_PLAIN;
+function params(){ return {np:Math.max(2,Math.round(+$("np").value||2)), ns:+$("ns").value, periodic:$("nsper").checked, robust:$("robust").checked}; }
+function run(){ DS=DATA[st.ds]; var P=params(); if(DS.y.length<2*P.np){ $("param-stat").innerHTML='<span style="color:var(--anom)">STL needs at least two full cycles: n(p) must be at most '+Math.floor(DS.y.length/2)+'.</span>'; return; }
+  FIT=stl(DS.y,P.np,P.ns,P.robust,P.periodic); FIT_PLAIN=P.robust?stl(DS.y,P.np,P.ns,false,P.periodic):FIT; var FIT_ROB=P.robust?FIT:stl(DS.y,P.np,P.ns,true,P.periodic); FITS={rob:FIT_ROB,plain:FIT_PLAIN};
+  $("ns-out").textContent=P.periodic?"periodic":P.ns;
+  $("param-stat").innerHTML='<span>n(p) <b>'+P.np+'</b></span><span>n(s) <b>'+(P.periodic?"periodic":P.ns)+'</b></span><span>n(l) <b>'+FIT.nl+'</b> (default)</span><span>n(t) <b>'+FIT.nt+'</b> (default)</span><span>n(i) <b>'+FIT.ni+'</b></span><span>n(o) <b>'+FIT.no+'</b></span>'+(P.np!==DS.np?'<span style="color:var(--anom)">This series really repeats every '+DS.np+' steps; watch the seasonal break down.</span>':'');
+  $("ds-note").textContent=DS.note;
+  drawAll(); }
+var FITS={};
+function truthPts(color){ return Object.keys(DS.truth).map(function(i){ return {i:+i,y:DS.y[+i],color:color,fill:color,r:3}; }); }
+
+function drawAll(){ var y=DS.y, N=y.length, np=params().np, sn=FIT.snaps[st.pass];
+  chart($("c-data"),{series:[{y:y,color:css("--data"),w:1.3}],points:truthPts(css("--anom"))});
+  chart($("c-s1"),{series:[{y:y,color:css("--data"),w:1,op:0.55},{y:sn.Tin,color:css("--trend"),w:2},{y:sn.D,color:css("--rem"),w:1.3}]});
+  drawSub(sn,np);
+  chart($("c-s3"),{x0:-np,x1:N+np-1,series:[{y:sn.C,off:-np,color:css("--seas"),w:1.2},{y:sn.L,color:css("--trend"),w:2.2}],vline:null});
+  chart($("c-s4"),{series:[{y:sn.S,color:css("--seas"),w:1.4}],hlines:[{v:0,color:css("--muted")}]});
+  chart($("c-s5"),{series:[{y:sn.Dsa,color:css("--data"),w:1.3}]});
+  chart($("c-s6"),{series:[{y:sn.Dsa,color:css("--data"),w:1,op:0.6},{y:sn.T,color:css("--trend"),w:2.4}]});
+  var rob=FIT.rho, an=css("--anom"), rc=css("--rem");
+  chart($("c-s7"),{bars:[{y:FIT.R,colorFn:function(i){ return rob[i]<0.5?an:rc; }}]});
+  var low=rob.filter(function(r,i){ return isFinite(y[i])&&r<0.5; }).length, zero=rob.filter(function(r,i){ return isFinite(y[i])&&r===0; }).length;
+  $("s7-stat").innerHTML=FIT.no?'<span>Points with weight below 0.5 (shown in red): <b>'+low+'</b></span><span>Weight exactly 0: <b>'+zero+'</b></span>':'<span>Robustness is off: every point keeps weight 1.</span>';
+  drawDecomp(); drawForecast(); drawAnomaly(); drawFreq(); drawFourier(); drawEigen(); }
+
+function drawSub(sn,np){ var svg=$("c-s2"), cols=np<=12?4:np<=24?6:8, rows=Math.ceil(np/cols), W=680, cellW=(W-20)/cols, H=Math.max(200,rows*92+10); svg.setAttribute("viewBox","0 0 680 "+H); var cellH=(H-10)/rows;
+  var lo=Infinity,hi=-Infinity; sn.sub.forEach(function(s){ s.ys.concat(s.fit).forEach(function(v){ if(isFinite(v)){ lo=Math.min(lo,v); hi=Math.max(hi,v); } }); }); var pad=(hi-lo)*0.08||0.1; lo-=pad; hi+=pad;
+  var out='', names=DS.np===12&&np===12?["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"]:null;
+  sn.sub.forEach(function(s,k){ var cx=10+(k%cols)*cellW, cy=5+Math.floor(k/cols)*cellH, m=s.xe.length-2;
+    function X(j){ return cx+8+(j+1)/(m+1)*(cellW-16); } function Y(v){ return cy+16+(hi-v)/(hi-lo)*(cellH-24); }
+    out+='<rect x="'+(cx+2)+'" y="'+(cy+2)+'" width="'+(cellW-4)+'" height="'+(cellH-4)+'" fill="none" stroke="var(--line)" rx="4"/><text x="'+(cx+8)+'" y="'+(cy+13)+'" font-size="10" fill="var(--muted)">'+(names?names[k]:(DS.np===24&&np===24?(k+":00"):"position "+k))+'</text>';
+    s.xs.forEach(function(j,i){ out+='<circle cx="'+X(j).toFixed(1)+'" cy="'+Y(s.ys[i]).toFixed(1)+'" r="1.8" fill="var(--data)" fill-opacity="0.75"/>'; });
+    var d=''; s.xe.forEach(function(j,i){ if(isFinite(s.fit[i])) d+=(d?'L':'M')+X(j).toFixed(1)+' '+Y(s.fit[i]).toFixed(1); }); out+='<path d="'+d+'" fill="none" stroke="var(--seas)" stroke-width="1.8"/>';
+    [0,s.xe.length-1].forEach(function(i){ if(isFinite(s.fit[i])) out+='<circle cx="'+X(s.xe[i]).toFixed(1)+'" cy="'+Y(s.fit[i]).toFixed(1)+'" r="2.6" fill="var(--surface)" stroke="var(--seas)" stroke-width="1.3"/>'; }); });
+  svg.innerHTML=out;
+  $("s2-note").textContent=params().periodic?"Periodic mode: each subseries is replaced by its weighted mean, so the seasonal pattern is identical every cycle.":"Each panel's line is a loess through that position's values across "+Math.ceil(DS.y.length/np)+" cycles. "+(DS.np===12&&np===12?"Notice January–March trending up as the winter crop expands: n(s) decides how much of that drift goes into the seasonal rather than the remainder.":"Lower n(s) lets the curves bend more."); }
+
+function drawDecomp(){ var svg=$("c-s8"), parts=[["Data",DS.y,"--data"],["Trend",FIT.T,"--trend"],["Seasonal",FIT.S,"--seas"],["Remainder",FIT.R,"--rem"]], s='';
+  parts.forEach(function(p,k){ var g=document.createElementNS("http://www.w3.org/2000/svg","svg"); g.setAttribute("viewBox","0 0 680 130"); var tmp={series:[],title:p[0]};
+    if(k===3) chart(g,{bars:[{y:p[1],color:css("--rem")}],title:p[0]}); else chart(g,{series:[{y:p[1],color:css(p[2]),w:k===0?1.2:1.8}],title:p[0]});
+    s+='<g transform="translate(0,'+(k*130)+')">'+g.innerHTML+'</g>'; });
+  svg.innerHTML=s; }
+
+// ---------- ARIMA ----------
+function solveN(A,b){ var n=b.length, M=A.map(function(r,i){ return r.concat([b[i]]); });
+  for(var c=0;c<n;c++){ var p=c; for(var r=c+1;r<n;r++) if(Math.abs(M[r][c])>Math.abs(M[p][c])) p=r; if(Math.abs(M[p][c])<1e-12) return null; var t=M[c]; M[c]=M[p]; M[p]=t; for(r=0;r<n;r++){ if(r===c) continue; var f=M[r][c]/M[c][c]; for(var k=c;k<=n;k++) M[r][k]-=f*M[c][k]; } }
+  return M.map(function(r,i){ return r[n]/M[i][i]; }); }
+function fitAR(z,p,c){ var rows=[],ys=[]; for(var t=p;t<z.length;t++){ var r=c?[1]:[]; for(var i=1;i<=p;i++) r.push(z[t-i]); rows.push(r); ys.push(z[t]); }
+  var m=(c?1:0)+p; if(m===0){ var sse=ys.reduce(function(a,v){ return a+v*v; },0); return {c:0,phi:[],s2:sse/Math.max(1,ys.length),n:ys.length,k:0}; }
+  var A=[],b=[]; for(var a=0;a<m;a++){ A.push(new Array(m).fill(0)); b.push(0); }
+  rows.forEach(function(r,j){ for(var a2=0;a2<m;a2++){ b[a2]+=r[a2]*ys[j]; for(var b2=0;b2<m;b2++) A[a2][b2]+=r[a2]*r[b2]; } });
+  var beta=solveN(A,b)||new Array(m).fill(0), sse2=0; rows.forEach(function(r,j){ var f=0; for(var a3=0;a3<m;a3++) f+=r[a3]*beta[a3]; sse2+=(ys[j]-f)*(ys[j]-f); });
+  return {c:c?beta[0]:0, phi:beta.slice(c?1:0), s2:sse2/Math.max(1,ys.length-m), n:ys.length, k:m}; }
+function drawForecast(){ var P=params(), H=DS.hold, y=DS.y, N=y.length, Ntr=N-H, ytr=y.slice(0,Ntr);
+  $("ar-p-out").textContent=st.ar.p;
+  var F=stl(ytr,P.np,P.ns,P.robust,P.periodic), A=ytr.map(function(v,i){ return isFinite(v)?v-F.S[i]:F.T[i]; });
+  var d=st.ar.d, z=d?A.slice(1).map(function(v,i){ return v-A[i]; }):A.slice(), mu=0;
+  var M=fitAR(z,st.ar.p,st.ar.c), hist=z.slice(), fz=[];
+  for(var h=0;h<H;h++){ var v=M.c; for(var i=0;i<M.phi.length;i++){ var idx=hist.length-1-i; v+=M.phi[i]*(idx>=0?hist[idx]:0); } fz.push(v); hist.push(v); }
+  var fa=d?(function(){ var out=[], last=A[A.length-1]; fz.forEach(function(v){ last+=v; out.push(last); }); return out; })():fz;
+  var psi=[1]; for(var j=1;j<H;j++){ var s=0; for(var i2=0;i2<M.phi.length;i2++) if(j-1-i2>=0) s+=M.phi[i2]*psi[j-1-i2]; psi.push(s); }
+  var Psi=d?psi.map(function(_,j){ var s2=0; for(var k=0;k<=j;k++) s2+=psi[k]; return s2; }):psi, sd=[], acc=0; for(var h2=0;h2<H;h2++){ acc+=Psi[h2]*Psi[h2]; sd.push(Math.sqrt(M.s2*acc)); }
+  var lastS=F.S.slice(Ntr-P.np), fs=[], fc=[]; for(var h3=0;h3<H;h3++){ fs.push(lastS[h3%P.np]); fc.push(fa[h3]+fs[h3]); }
+  var snaive=[]; for(var h4=0;h4<H;h4++){ var src=Ntr-P.np+(h4%P.np); var v4=y[src]; if(!isFinite(v4)) v4=F.T[src]+F.S[src]; snaive.push(v4); }
+  var full=function(arr){ var out=new Array(Ntr).fill(NaN); return out.concat(arr); };
+  chart($("c-f1"),{x0:0,x1:N-1,series:[{y:ytr,color:css("--data"),w:1,op:0.45},{y:A,color:css("--trend"),w:1.5}],vline:Ntr-0.5});
+  chart($("c-f2"),{x0:0,x1:N-1,series:[{y:A,color:css("--trend"),w:1.3},{y:full(fa),color:css("--fc"),w:2},{y:F.S,color:css("--seas"),w:1,op:0.7},{y:full(fs),color:css("--seas"),w:2,dash:"4 3"}],vline:Ntr-0.5});
+  var x0=Math.max(0,Ntr-3*P.np);
+  chart($("c-f3"),{x0:x0,x1:N-1,bands:[{lo:fc.map(function(v,i){ return v-1.96*sd[i]; }),hi:fc.map(function(v,i){ return v+1.96*sd[i]; }),off:Ntr,color:css("--fc"),op:0.14},{lo:fc.map(function(v,i){ return v-1.2816*sd[i]; }),hi:fc.map(function(v,i){ return v+1.2816*sd[i]; }),off:Ntr,color:css("--fc"),op:0.22}],
+    series:[{y:ytr,color:css("--data"),w:1.3},{y:y.slice(Ntr),off:Ntr,color:css("--data"),w:1.3,op:0.45},{y:snaive,off:Ntr,color:css("--seas"),w:1.3,dash:"4 3"},{y:fc,off:Ntr,color:css("--fc"),w:2.2}],vline:Ntr-0.5});
+  var mae=function(f){ var s3=0,n=0; for(var i3=0;i3<H;i3++){ var a=y[Ntr+i3]; if(isFinite(a)&&!DS.truth[Ntr+i3]){ s3+=Math.abs(a-f[i3]); n++; } } return s3/n; };
+  var cov=0,cn=0; for(var i4=0;i4<H;i4++){ var a4=y[Ntr+i4]; if(isFinite(a4)&&!DS.truth[Ntr+i4]){ cn++; if(Math.abs(a4-fc[i4])<=1.96*sd[i4]) cov++; } }
+  var aic=M.n*Math.log(M.s2)+2*(M.k+1);
+  $("f-stat").innerHTML='<span>Model: <b>ARIMA('+st.ar.p+', '+d+', 0)'+(st.ar.c?(d?' with drift':' with constant'):'')+'</b></span><span>AIC: <b>'+aic.toFixed(1)+'</b></span><span>Mean absolute error, STL + ARIMA: <b>'+mae(fc).toFixed(DS.dec)+'</b></span><span>Seasonal-naive baseline: <b>'+mae(snaive).toFixed(DS.dec)+'</b></span><span>Held-out points inside the 95% band: <b>'+cov+' / '+cn+'</b></span><span class="muted">(errors skip injected anomalies)</span>'; }
+
+// ---------- anomaly ----------
+function detect(F,k){ var R=F.R, med=median(R), mad=median(R.map(function(v){ return Math.abs(v-med); })), sc=1.4826*mad||1e-9;
+  var z=R.map(function(v){ return (v-med)/sc; }), flags=[]; z.forEach(function(v,i){ if(isFinite(v)&&Math.abs(v)>k) flags.push(i); }); return {z:z,flags:flags}; }
+function score(fl){ var T=DS.truth, tp=0,fp=0; fl.forEach(function(i){ if(T[i]) tp++; else fp++; }); var nt=Object.keys(T).filter(function(i){ return isFinite(DS.y[+i]); }).length; return {n:fl.length,tp:tp,fp:fp,fn:nt-tp,prec:fl.length?tp/fl.length:0,rec:nt?tp/nt:0}; }
+function drawAnomaly(){ var k=st.k; $("k-out").textContent=k.toFixed(2).replace(/0$/,"");
+  var Fm=FITS[st.an], D=detect(Fm,k), flagged={}; D.flags.forEach(function(i){ flagged[i]=1; });
+  var pts=D.flags.map(function(i){ return {i:i,y:DS.y[i],color:css("--anom"),fill:css("--anom"),r:4}; }).concat(Object.keys(DS.truth).filter(function(i){ return !flagged[i]; }).map(function(i){ return {i:+i,y:DS.y[+i],color:css("--ink"),r:4.5,op:0.5}; }));
+  chart($("c-a1"),{series:[{y:DS.y,color:css("--data"),w:1.2},{y:Fm.T.map(function(v,i){ return v+Fm.S[i]; }),color:css("--trend"),w:1,op:0.55,dash:"3 3"}],points:pts,title:"data, with trend + seasonal dashed"});
+  chart($("c-a2"),{bars:[{y:D.z,colorFn:function(i){ return flagged[i]?css("--anom"):css("--rem"); }}],hlines:[{v:k,color:css("--anom")},{v:-k,color:css("--anom")}],yr:[-k-1,k+1],title:"robust z of the remainder; dashed lines at ±k"});
+  var rows=[["robust","rob"],["non-robust","plain"]].map(function(m){ var s=score(detect(FITS[m[1]],k).flags); return '<tr'+(m[1]===st.an?' style="background:var(--trend-soft)"':'')+'><td>'+m[0]+'</td><td class="num">'+s.n+'</td><td class="num">'+s.tp+'</td><td class="num">'+s.fp+'</td><td class="num">'+s.fn+'</td><td class="num">'+(s.prec*100).toFixed(0)+'%</td><td class="num">'+(s.rec*100).toFixed(0)+'%</td></tr>'; }).join("");
+  $("an-table").querySelector("tbody").innerHTML=rows;
+  $("an-note").textContent=st.an==="rob"?"With robust STL the anomalies get near-zero weight, so the trend and seasonal ignore them and they stand out clearly in the remainder. A threshold of 3 to 3.5 is a common starting point; lower values catch subtler events at the cost of false alarms. Some false alarms are ordinary noise, and on the pump series some are hours next to the failure, where the trend bends slightly.":"Without robustness, the anomalies pull the trend and the seasonal towards themselves. Their remainders shrink, so weaker ones can be missed, and the distorted seasonal can leave spurious residuals at the same cycle position in other years or days. Compare the two rows: on the NDVI series the non-robust fit misses part of an event; on the pump series it raises more false alarms."; }
+
+
+// ---------- frequency responses ----------
+function loessW(q){ var r=(q-1)/2, w=[], sum=0; for(var j=-r;j<=r;j++){ var u=r?Math.abs(j)/r:0, v=u<1?Math.pow(1-u*u*u,3):0; w.push(v); sum+=v; } return w.map(function(v){ return v/sum; }); }
+function resp(w,f){ var r=(w.length-1)/2, s2=0; for(var j=0;j<w.length;j++) s2+=w[j]*Math.cos(2*Math.PI*(j-r)*f); return s2; }
+function maR(m,f){ if(f<1e-12) return 1; return Math.sin(Math.PI*m*f)/(m*Math.sin(Math.PI*f)); }
+function drawFreq(){ var P=params(), np=P.np, ns=P.periodic?1001:P.ns, nl=oddUp(np), nt=oddUp(1.5*np/(1-1.5/ns));
+  var wt=loessW(nt), ws=loessW(ns), wl=loessW(nl), K=600, fmax=2/np, rows=[];
+  for(var k=0;k<=K;k++){ var f=fmax*k/K, T=resp(wt,f), C=resp(ws,np*f), L=maR(np,f)*maR(np,f)*maR(3,f)*resp(wl,f), H=1-L; rows.push({f:f,T:T*T,C:C*C,H:H*H,S:(H*C)*(H*C)}); }
+  var fl=1.5/(np*ns), fu=(1-1.5/ns)/np, ft=1.5/nt, hl=null,hm=null,hu=null;
+  rows.forEach(function(r){ if(r.f>0.999/np) return; if(hl===null&&r.H>=0.05) hl=r.f; if(hm===null&&r.H>=0.5) hm=r.f; if(Math.abs(1-r.H)>0.05) hu=null; else if(hu===null) hu=r.f; });
+  var W=680,H=230,Lm=40,Rm=14,Tm=14,Bm=34; function X(f){ return Lm+f/fmax*(W-Lm-Rm); } function Y(v){ return Tm+(1.1-Math.min(1.1,v))/1.1*(H-Tm-Bm); }
+  var s='<rect x="'+X(fl).toFixed(1)+'" y="'+Tm+'" width="'+(X(fu)-X(fl)).toFixed(1)+'" height="'+(H-Tm-Bm)+'" fill="var(--fc-soft)"/>';
+  [0,0.5,1].forEach(function(v){ s+='<line x1="'+Lm+'" x2="'+(W-Rm)+'" y1="'+Y(v)+'" y2="'+Y(v)+'" stroke="var(--line)"/><text x="'+(Lm-6)+'" y="'+(Y(v)+4)+'" text-anchor="end" font-size="10" fill="var(--muted)" font-family="var(--f-mono)">'+v+'</text>'; });
+  [[0,"0"],[0.5,"½"],[1,"1"],[1.5,"1½"],[2,"2"]].forEach(function(t){ var x=X(t[0]/np); s+='<line x1="'+x+'" x2="'+x+'" y1="'+(H-Bm)+'" y2="'+(H-Bm+4)+'" stroke="var(--muted)"/><text x="'+x+'" y="'+(H-Bm+15)+'" text-anchor="middle" font-size="10" fill="var(--muted)">'+t[1]+'</text>'; });
+  s+='<text x="'+((Lm+W-Rm)/2)+'" y="'+(H-4)+'" text-anchor="middle" font-size="10.5" fill="var(--muted)">frequency, in cycles per seasonal period (1 = the seasonal frequency 1/n(p))</text>';
+  function path(key,col,w,op,dash){ var d=''; rows.forEach(function(r,i){ d+=(i?'L':'M')+X(r.f).toFixed(1)+' '+Y(r[key]).toFixed(1); }); return '<path d="'+d+'" fill="none" stroke="'+col+'" stroke-width="'+w+'"'+(op?' stroke-opacity="'+op+'"':'')+(dash?' stroke-dasharray="'+dash+'"':'')+'/>'; }
+  s+=path("C",css("--seas"),1.4,0.5,"4 3")+path("H",css("--muted"),1.6)+path("S",css("--seas"),2.2)+path("T",css("--trend"),2.2);
+  s+='<line x1="'+X(ft)+'" x2="'+X(ft)+'" y1="'+Tm+'" y2="'+(H-Bm)+'" stroke="var(--trend)" stroke-dasharray="2 3"/><text x="'+(X(ft)+3)+'" y="'+(Tm+9)+'" font-size="10" fill="var(--trend)">1.5/n(t)</text>';
+  $("c-freq").innerHTML=s;
+  var over=Math.max(hl!==null?(fl-hl)/fl:1, hu!==null?(hu-fu)/fu:1), ok=over<=0, near=over>0&&over<=0.06, tok=ft<=fu*1.0001, f3=function(v){ return v===null?"–":(v*np).toFixed(2); };
+  $("freq-stat").innerHTML='<span>n(p) <b>'+np+'</b>, n(s) <b>'+(P.periodic?"periodic":ns)+'</b>, n(l) <b>'+nl+'</b>, n(t) <b>'+nt+'</b></span><span>gap, in units of 1/n(p): <b>'+f3(fl)+' to '+f3(fu)+'</b></span><span>H reaches 5%, 50%, 95% at <b>'+f3(hl)+', '+f3(hm)+', '+f3(hu)+'</b></span><span style="color:'+(ok||near?'var(--fc)':'var(--anom)')+'">'+(ok?'H switches within the gap':near?'H switches within the gap, give or take a few percent (the paper judges this harmless)':'H spills outside the gap: trend and seasonal will compete')+'</span><span style="color:'+(tok?'var(--fc)':'var(--anom)')+'">'+(tok?'trend cut-off is below f<sub>upper</sub>':'trend cut-off is above f<sub>upper</sub>')+'</span>'; }
+
+
+// ---------- Part 6: Fourier / eigen ----------
+function conv(a,b){ var o=new Array(a.length+b.length-1).fill(0); for(var i=0;i<a.length;i++) for(var j=0;j<b.length;j++) o[i+j]+=a[i]*b[j]; return o; }
+function box(m){ return new Array(m).fill(1/m); }
+function spread(w,np){ var o=new Array((w.length-1)*np+1).fill(0); w.forEach(function(v,i){ o[i*np]=v; }); return o; }
+function filters(nt){ var P=params(), np=P.np, ns=P.periodic?1001:P.ns, nl=oddUp(np); nt=nt||oddUp(1.5*np/(1-1.5/ns));
+  var T=loessW(nt), C=P.periodic?null:spread(loessW(ns),np), L=conv(conv(conv(box(np),box(np)),box(3)),loessW(nl)), H=L.map(function(v){ return -v; }); H[(H.length-1)/2]+=1;
+  return {np:np,ns:ns,nt:nt,T:T,C:C,L:L,S:C?conv(H,C):null}; }
+function gain(w,f){ return resp(w,f); }
+function xy(svg,o){ var W=680,H=+svg.getAttribute("viewBox").split(" ")[3],Lm=44,Rm=12,Tm=10,Bm=o.xlabel?34:22;
+  function X(v){ return Lm+(v-o.x0)/(o.x1-o.x0)*(W-Lm-Rm); } function Y(v){ return Tm+(o.y1-Math.max(o.y0,Math.min(o.y1,v)))/(o.y1-o.y0)*(H-Tm-Bm); }
+  var s=''; (o.bands||[]).forEach(function(b){ s+='<rect x="'+X(b[0]).toFixed(1)+'" y="'+Tm+'" width="'+(X(b[1])-X(b[0])).toFixed(1)+'" height="'+(H-Tm-Bm)+'" fill="'+b[2]+'"/>'; });
+  (o.yt||[]).forEach(function(v){ s+='<line x1="'+Lm+'" x2="'+(W-Rm)+'" y1="'+Y(v).toFixed(1)+'" y2="'+Y(v).toFixed(1)+'" stroke="var(--line)"/><text x="'+(Lm-6)+'" y="'+(Y(v)+4).toFixed(1)+'" text-anchor="end" font-size="10" fill="var(--muted)" font-family="var(--f-mono)">'+v+'</text>'; });
+  (o.xt||[]).forEach(function(t){ var x=X(t[0]).toFixed(1); s+='<line x1="'+x+'" x2="'+x+'" y1="'+(H-Bm)+'" y2="'+(H-Bm+4)+'" stroke="var(--muted)"/><text x="'+x+'" y="'+(H-Bm+15)+'" text-anchor="middle" font-size="10" fill="var(--muted)">'+t[1]+'</text>'; });
+  if(o.xlabel) s+='<text x="'+((Lm+W-Rm)/2)+'" y="'+(H-3)+'" text-anchor="middle" font-size="10.5" fill="var(--muted)">'+o.xlabel+'</text>';
+  (o.vl||[]).forEach(function(v){ s+='<line x1="'+X(v[0])+'" x2="'+X(v[0])+'" y1="'+Tm+'" y2="'+(H-Bm)+'" stroke="'+v[1]+'" stroke-dasharray="3 3"/>'; });
+  (o.stems||[]).forEach(function(st2){ st2.x.forEach(function(xv,i){ s+='<line x1="'+X(xv).toFixed(1)+'" x2="'+X(xv).toFixed(1)+'" y1="'+Y(0).toFixed(1)+'" y2="'+Y(st2.y[i]).toFixed(1)+'" stroke="'+st2.color+'" stroke-width="'+(st2.w||1.5)+'"/>'; }); });
+  (o.series||[]).forEach(function(se){ var d=''; se.x.forEach(function(xv,i){ if(!isFinite(se.y[i])) return; d+=(d?'L':'M')+X(xv).toFixed(1)+' '+Y(se.y[i]).toFixed(1); }); s+='<path d="'+d+'" fill="none" stroke="'+se.color+'" stroke-width="'+(se.w||1.6)+'"'+(se.dash?' stroke-dasharray="'+se.dash+'"':'')+(se.op?' stroke-opacity="'+se.op+'"':'')+' stroke-linejoin="round"/>'; });
+  (o.dots||[]).forEach(function(dd){ s+='<circle cx="'+X(dd[0]).toFixed(1)+'" cy="'+Y(dd[1]).toFixed(1)+'" r="3.5" fill="'+dd[2]+'"/>'; });
+  svg.innerHTML=s; }
+var fo={shape:"cos"};
+function drawFourier(){ var F=filters(), np=F.np, key=$("fo-filter").value, fr=+$("fo-f").value, f=fr/np;
+  $("fo-f-out").textContent=fr.toFixed(2);
+  var w=key==="S"?F.S:key==="C"?F.C:F[key];
+  if(!w){ $("fo-stat").innerHTML='<span>Periodic mode replaces step 2 by a mean, so C is not a finite loess; untick "periodic" at the top to see C and S.</span>'; $("c-fo-w").innerHTML=""; $("c-fo-io").innerHTML=""; return; }
+  var r=(w.length-1)/2, xs=[], wmax=0, wmin=0; for(var j=-r;j<=r;j++){ xs.push(j); } w.forEach(function(v){ wmax=Math.max(wmax,v); wmin=Math.min(wmin,v); });
+  xy($("c-fo-w"),{x0:-r-0.5,x1:r+0.5,y0:wmin-(wmax-wmin)*0.08,y1:wmax*1.1,yt:[0],stems:[{x:xs,y:w,color:css("--trend"),w:w.length>200?0.8:1.6}],xt:[[-r,"−"+r],[0,"0"],[r,"+"+r]],xlabel:"lag j (observations)"});
+  var span=4*np, inp=function(v){ var c=Math.cos(2*Math.PI*f*v); return fo.shape==="cos"?c:(c>=0?1:-1)*(f===0?1:1); };
+  var vx=[],vin=[],vout=[],vsc=[], D=gain(w,f);
+  for(var v=0;v<=span;v++){ vx.push(v); vin.push(inp(v)); var o=0; for(var k=0;k<w.length;k++) o+=w[k]*inp(v-(k-r)); vout.push(o); vsc.push(D*inp(v)); }
+  var lim=Math.max(1.1,Math.max.apply(null,vout.map(Math.abs))*1.1);
+  xy($("c-fo-io"),{x0:0,x1:span,y0:-lim,y1:lim,yt:[-1,0,1],xt:[[0,"0"],[np,"1 period"],[2*np,"2"],[3*np,"3"],[4*np,"4"]],
+    series:[{x:vx,y:vin,color:css("--muted"),w:1.4},{x:vx,y:vsc,color:css("--anom"),w:1.4,dash:"5 4"},{x:vx,y:vout,color:css("--fc"),w:2.2}]});
+  var err=0; vout.forEach(function(o,i){ err=Math.max(err,Math.abs(o-vsc[i])); });
+  $("fo-stat").innerHTML='<span>D*(f) = Σ d<sub>j</sub> cos(2πjf) = <b>'+D.toFixed(3)+'</b></span><span>weights in one row: <b>'+w.length+'</b></span><span>largest gap between output and D*(f) × input: <b>'+err.toFixed(3)+'</b></span><span class="muted">'+(fo.shape==="cos"?'The gap is zero: the cosine is an eigenvector, D*(f) its eigenvalue.':'The square wave contains many frequencies, each scaled by its own gain, so its shape changes.')+'</span>'; }
+function drawEigen(){ var P=params(), np=P.np, ntDef=oddUp(1.5*np/(1-1.5/(P.periodic?1001:P.ns)));
+  var ntEl=$("ev-nt"); if(!ntEl.dataset.touched){ ntEl.max=Math.max(61,ntDef+20); ntEl.value=ntDef; }
+  var nt=+ntEl.value; $("ev-nt-out").textContent=nt+(nt===ntDef?" (default)":" (default "+ntDef+")");
+  var F=filters(nt); if(!F.S){ $("ev-stat").innerHTML='<span>Untick "periodic" at the top to run this analysis.</span>'; ["c-ev-k","c-ev-share","c-ev-pass"].forEach(function(id){ $(id).innerHTML=""; }); return; }
+  function st_(f){ var t=gain(F.T,f), s=gain(F.S,f), d=1-t*s, sl=Math.abs(d)<1e-9?s:s*(1-t)/d, tl=Math.abs(d)<1e-9?0:t*(1-s)/d, tk=0, sk=0, seq=[], n=0;
+    for(var k=1;k<=60;k++){ sk=s*(1-tk); tk=t*(1-sk); seq.push([sk,tk]); if(!n&&Math.abs(sk-sl)<0.01&&Math.abs(tk-tl)<0.01) n=k; } return {t:t,s:s,sl:sl,tl:tl,seq:seq,n:n||60}; }
+  var fr=+$("ev-f").value; $("ev-f-out").textContent=fr.toFixed(2); var R=st_(fr/np);
+  var ks=[],ss=[],ts=[]; R.seq.slice(0,8).forEach(function(p,i){ ks.push(i+1); ss.push(p[0]); ts.push(p[1]); });
+  xy($("c-ev-k"),{x0:0.6,x1:8.4,y0:-0.05,y1:1.1,yt:[0,0.5,1],xt:ks.map(function(k){ return [k,String(k)]; }),xlabel:"inner-loop pass k",
+    series:[{x:[0.6,8.4],y:[R.sl,R.sl],color:css("--seas"),w:1,dash:"4 3",op:0.7},{x:[0.6,8.4],y:[R.tl,R.tl],color:css("--trend"),w:1,dash:"4 3",op:0.7},{x:ks,y:ss,color:css("--seas"),w:2},{x:ks,y:ts,color:css("--trend"),w:2}],
+    dots:ks.map(function(k,i){ return [k,ss[i],css("--seas")]; }).concat(ks.map(function(k,i){ return [k,ts[i],css("--trend")]; }))});
+  var K=400, fx=[], sl=[], tl=[], rl=[], s1=[], t1=[], np_=[], worst=0, worstF=0;
+  for(var i=0;i<=K;i++){ var x=2*i/K, Q=st_(x/np); fx.push(x); sl.push(Q.sl); tl.push(Q.tl); rl.push(1-Q.sl-Q.tl); s1.push(Q.seq[0][0]); t1.push(Q.seq[0][1]); np_.push(Q.n); if(Q.n>worst){ worst=Q.n; worstF=x; } }
+  var xt=[[0,"0"],[0.5,"½"],[1,"1"],[1.5,"1½"],[2,"2"]], vl=[[fr,css("--ink")]];
+  xy($("c-ev-share"),{x0:0,x1:2,y0:-0.1,y1:1.1,yt:[0,0.5,1],xt:xt,vl:vl,xlabel:"frequency, cycles per seasonal period",
+    series:[{x:fx,y:s1,color:css("--seas"),w:1.2,dash:"3 3",op:0.6},{x:fx,y:t1,color:css("--trend"),w:1.2,dash:"3 3",op:0.6},{x:fx,y:rl,color:css("--rem"),w:1.6},{x:fx,y:sl,color:css("--seas"),w:2.2},{x:fx,y:tl,color:css("--trend"),w:2.2}]});
+  var pmax=Math.max(4,worst+1);
+  xy($("c-ev-pass"),{x0:0,x1:2,y0:0,y1:pmax,yt:[1,2,Math.round(pmax)],xt:xt,vl:vl,series:[{x:fx,y:np_,color:css("--ink"),w:1.6}]});
+  var both=R.s>0.1&&R.t>0.1;
+  $("ev-stat").innerHTML='<span>At this frequency: s = <b>'+R.s.toFixed(3)+'</b>, t = <b>'+R.t.toFixed(3)+'</b></span><span>limit: s̃ = <b>'+R.sl.toFixed(3)+'</b>, t̃ = <b>'+R.tl.toFixed(3)+'</b>, remainder <b>'+(1-R.sl-R.tl).toFixed(3)+'</b></span><span>passes needed here: <b>'+R.n+'</b>; worst over all frequencies: <b>'+worst+'</b> (at '+worstF.toFixed(2)+')</span><span style="color:'+(both?'var(--anom)':'var(--fc)')+'">'+(both?'Both gains are substantial: trend and seasonal compete here.':'At most one gain is substantial: no competition.')+'</span>'; }
+
+// ---------- wiring ----------
+$("ds").onchange=function(e){ st.ds=e.target.value; delete $("ev-nt").dataset.touched; $("np").value=DATA[st.ds].np; $("ns").value=st.ds==="ndvi"?13:15; run(); };
+["np","ns","nsper","robust"].forEach(function(id){ $(id).addEventListener("change",run); }); $("ns").addEventListener("input",function(){ $("ns-out").textContent=$("ns").value; });
+seg("pass",function(k){ st.pass=k; drawAll(); });
+$("ar-p").addEventListener("input",function(e){ st.ar.p=+e.target.value; drawForecast(); });
+seg("ar-d",function(k){ st.ar.d=+k; drawForecast(); }); $("ar-c").onchange=function(e){ st.ar.c=e.target.checked; drawForecast(); };
+$("k").addEventListener("input",function(e){ st.k=+e.target.value; drawAnomaly(); });
+seg("an-mode",function(k){ st.an=k; drawAnomaly(); });
+$("fo-filter").onchange=drawFourier; $("fo-f").addEventListener("input",drawFourier); seg("fo-shape",function(k){ fo.shape=k; drawFourier(); });
+$("ev-f").addEventListener("input",drawEigen); $("ev-nt").addEventListener("input",function(){ $("ev-nt").dataset.touched="1"; drawEigen(); });
+$("ev-reset").onclick=function(){ delete $("ev-nt").dataset.touched; drawEigen(); };
+function setSeg(id,k){ $(id).querySelectorAll("button").forEach(function(b){ b.setAttribute("aria-pressed",b.dataset.k===k?"true":"false"); }); }
+function resetAll(){
+  $("ds").value="ndvi"; st.ds="ndvi"; $("np").value=12; $("ns").value=13; $("nsper").checked=false; $("robust").checked=true;
+  st.pass="first"; setSeg("pass","first");
+  st.ar={p:2,d:1,c:true}; $("ar-p").value=2; setSeg("ar-d","1"); $("ar-c").checked=true;
+  st.k=3; $("k").value=3; st.an="rob"; setSeg("an-mode","rob");
+  $("fo-filter").value="T"; $("fo-f").value=0.4; fo.shape="cos"; setSeg("fo-shape","cos");
+  $("ev-f").value=0.4; delete $("ev-nt").dataset.touched;
+  run(); }
+$("reset-all").onclick=resetAll;
+resetAll();
+try{ var mq=matchMedia("(prefers-color-scheme: dark)"); mq.addEventListener?mq.addEventListener("change",drawAll):mq.addListener(drawAll); }catch(e){}
+new MutationObserver(function(){ drawAll(); }).observe(document.documentElement,{attributes:true,attributeFilter:["data-theme"]});
+})();
+</script>
+
+</body></html>
