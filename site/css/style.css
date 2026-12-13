@@ -543,6 +543,15 @@ main {
   margin: 1.25rem 0 0.5rem;
 }
 
+.student-project__attachments {
+  margin: 0;
+  padding-left: 1.25rem;
+}
+
+.student-project__attachments li {
+  margin-bottom: 0.35rem;
+}
+
 .student-project__attachment {
   font-family: var(--font-ui);
   font-size: 0.95rem;

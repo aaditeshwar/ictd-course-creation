@@ -3,6 +3,7 @@
  */
 
 const STUDENT_PROJECTS_CSV = `${DATA_PREFIX}student-projects.csv`;
+const STUDENT_FINAL_REPORTS_CSV = `${DATA_PREFIX}student-projects-final-reports.csv`;
 
 function parseCsv(text) {
   const rows = [];
@@ -80,7 +81,6 @@ function csvRowsToProjects(rows) {
     return [];
   }
 
-  const header = rows[0];
   const dataRows = rows.slice(1);
 
   return dataRows
@@ -94,9 +94,52 @@ function csvRowsToProjects(rows) {
       title: cells[6] || "",
       description: cells[7] || "",
       attachmentUrl: normalizeAttachmentUrl(cells[8]),
+      finalReportUrl: null,
       rowNumber: index + 2,
     }))
     .filter((project) => project.title.trim() && project.attachmentUrl);
+}
+
+function csvRowsToFinalReports(rows) {
+  if (!rows.length) {
+    return new Map();
+  }
+
+  const byId = new Map();
+  for (const cells of rows.slice(1)) {
+    const id = String(cells[1] || "").trim();
+    const reportUrl = normalizeAttachmentUrl(cells[2]);
+    if (!id || !reportUrl) {
+      continue;
+    }
+    byId.set(id, reportUrl);
+  }
+  return byId;
+}
+
+function mergeFinalReports(projects, reportsById) {
+  const projectIds = new Set(
+    projects.map((project) => project.caseStudyId.trim()).filter(Boolean)
+  );
+
+  const unmatchedFinalReports = [];
+  for (const id of reportsById.keys()) {
+    if (!projectIds.has(id)) {
+      unmatchedFinalReports.push(id);
+    }
+  }
+
+  const projectsWithoutFinalReport = [];
+  for (const project of projects) {
+    const id = project.caseStudyId.trim();
+    const reportUrl = reportsById.get(id) || null;
+    project.finalReportUrl = reportUrl;
+    if (id && !reportUrl) {
+      projectsWithoutFinalReport.push(id);
+    }
+  }
+
+  return { unmatchedFinalReports, projectsWithoutFinalReport };
 }
 
 function renderProject(project, index) {
@@ -133,16 +176,40 @@ function renderProject(project, index) {
 
   const attachmentHeading = document.createElement("h3");
   attachmentHeading.className = "student-project__attachment-heading";
-  attachmentHeading.textContent = "Position paper";
+  attachmentHeading.textContent = "Materials";
   article.appendChild(attachmentHeading);
 
-  const link = document.createElement("a");
-  link.className = "student-project__attachment";
-  link.href = project.attachmentUrl;
-  link.target = "_blank";
-  link.rel = "noopener noreferrer";
-  link.textContent = "Open Google Drive attachment";
-  article.appendChild(link);
+  const attachments = document.createElement("ul");
+  attachments.className = "student-project__attachments";
+
+  const positionItem = document.createElement("li");
+  const positionLink = document.createElement("a");
+  positionLink.className = "student-project__attachment";
+  positionLink.href = project.attachmentUrl;
+  positionLink.target = "_blank";
+  positionLink.rel = "noopener noreferrer";
+  positionLink.textContent = "Position paper";
+  positionItem.appendChild(positionLink);
+  attachments.appendChild(positionItem);
+
+  const reportItem = document.createElement("li");
+  if (project.finalReportUrl) {
+    const reportLink = document.createElement("a");
+    reportLink.className = "student-project__attachment";
+    reportLink.href = project.finalReportUrl;
+    reportLink.target = "_blank";
+    reportLink.rel = "noopener noreferrer";
+    reportLink.textContent = "Final report";
+    reportItem.appendChild(reportLink);
+  } else {
+    const missing = document.createElement("span");
+    missing.className = "student-project__attachment-missing";
+    missing.textContent = "Final report not submitted";
+    reportItem.appendChild(missing);
+  }
+  attachments.appendChild(reportItem);
+
+  article.appendChild(attachments);
 
   return article;
 }
@@ -167,9 +234,22 @@ async function initStudentProjectsPage() {
   }
 
   try {
-    const csvText = await fetchText(STUDENT_PROJECTS_CSV);
-    const rows = parseCsv(csvText);
-    const projects = csvRowsToProjects(rows);
+    const [projectsText, reportsText] = await Promise.all([
+      fetchText(STUDENT_PROJECTS_CSV),
+      fetchText(STUDENT_FINAL_REPORTS_CSV),
+    ]);
+    const projects = csvRowsToProjects(parseCsv(projectsText));
+    const reportsById = csvRowsToFinalReports(parseCsv(reportsText));
+    const { unmatchedFinalReports, projectsWithoutFinalReport } =
+      mergeFinalReports(projects, reportsById);
+
+    if (unmatchedFinalReports.length || projectsWithoutFinalReport.length) {
+      console.warn("Student project ID mismatches", {
+        unmatchedFinalReports,
+        projectsWithoutFinalReport,
+      });
+    }
+
     renderProjects(projects, document.getElementById("student-projects-content"));
   } catch (error) {
     console.error(error);
